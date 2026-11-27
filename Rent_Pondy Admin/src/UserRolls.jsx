@@ -51,6 +51,8 @@ const ALL_FILES = [
   { key: "SG Campaign Report", label: "Campaign Report", section: "WhatsApp (SmartGrowth)" },
   { key: "SG Limits", label: "Limits & Alerts", section: "WhatsApp (SmartGrowth)" },
   { key: "SG Media Library", label: "Media Library", section: "WhatsApp (SmartGrowth)" },
+  // Communication — ported from PM_Matri_Admin's Communication menu
+  { key: "YouTube", label: "YouTube (channel, videos, comments)", section: "Communication" },
   // Autobot — ported from PM_Matri_Admin's AI & Automation > Autobot
   { key: "Autobot WhatsApp Bot", label: "WhatsApp Bot (runs)", section: "Autobot" },
   { key: "Autobot Reminder Bot", label: "Reminder Bot", section: "Autobot" },

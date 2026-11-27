@@ -217,6 +217,7 @@ import SgBotRuns from './SmartGrowth/SgBotRuns';
 import SgReminder from './SmartGrowth/SgReminder';
 import SgNewUserBot from './SmartGrowth/SgNewUserBot';
 import SgBotReport from './SmartGrowth/SgBotReport';
+import Youtube from './Youtube/Youtube';
 import SearchPincode from './SearchPincode';
 import SearchPincodeChennai from './SearchPincodeChennai';
 import PointsPlans from './PointsPricing/PointsPlans';
@@ -449,6 +450,7 @@ const routes = [
   { path: "/sg-reminder",               element: <SgReminder />,                 permissionKey: "Autobot Reminder Bot" },
   { path: "/sg-newuser",                element: <SgNewUserBot />,               permissionKey: "Autobot New User Bot" },
   { path: "/sg-bot-report",             element: <SgBotReport />,                permissionKey: "Autobot WhatsApp Report" },
+  { path: "/youtube",                   element: <Youtube />,                    permissionKey: "YouTube" },
   { path: "/search-pincode-pondicherry", element: <SearchPincode />,             permissionKey: "Search Pincode" },
   { path: "/search-pincode-chennai",     element: <SearchPincodeChennai />,       permissionKey: "Search Pincode Chennai" },
   { path: "/points-plans",              element: <PointsPlans />,                permissionKey: "Points Plans" },

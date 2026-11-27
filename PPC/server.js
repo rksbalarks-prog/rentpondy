@@ -110,6 +110,8 @@ import adExpressSchedule from './AdExpress/schedule.js';
 import autoExpire from './AutoExpire/index.js'; // nightly auto-expire (own collections + /auto-expire/* routes)
 // SmartGrowth WhatsApp panel ported from PM_Matri_Admin (own sg_* collections + /sg/* routes)
 import smartGrowth from './SmartGrowth/index.js';
+// YouTube panel ported from PM_Matri_Admin's Communication > YouTube (own yt_* collections + /yt/* routes)
+import youtube from './Youtube/index.js';
 // import RoleAccessRouter from './RoleAccess/RoleAccessRouter.js'; // Role Access routes
 
 // AI voice + chat assistant (additive layer — see ./assistant/).
@@ -839,6 +841,7 @@ app.use("/PPC", RcmRouter); // Call Management (/process/dashboard/rp.wfh) route
 app.use("/PPC", AdExpressRouter); // Adexpress import: /adexpress/* (staging only)
 app.use("/PPC", autoExpire.router); // Auto-expire: /auto-expire/status, /preview, /run-now, /mode
 app.use("/PPC", smartGrowth); // SmartGrowth WhatsApp: /sg/* (Chats, Send, Templates, Status, Report, Autobot ...)
+app.use("/PPC", youtube); // YouTube: /yt/* (connect, channel, videos, comments)
 // app.use("/PPC", RoleAccessRouter); // Roles Access routes
 
 // ── WhatsApp (SmartGrowth AI campaign API) ───────────────────────────────────

@@ -9,6 +9,7 @@ import {
   FaUserCheck, FaUserClock, FaUserTimes, FaDownload, FaChartLine,
   FaUser, FaPhone, FaRegQuestionCircle, FaEye, FaHome, FaWhatsapp, FaPaperPlane,
   FaComments, FaTruck, FaHistory, FaChartPie, FaShieldAlt, FaImage, FaWpforms, FaUserPlus, FaRegBell, FaRobot,
+  FaYoutube,
 } from "react-icons/fa";
 import {
   RiAccountCircleFill, RiBankCard2Fill, RiBarChart2Fill, RiCaravanFill,
@@ -184,6 +185,18 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
               {can("SG Campaign Report") && <li className="p-0 mt-2"><NavLink to="/dashboard/sg-report" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaChartPie />Campaign Report</NavLink></li>}
               {can("SG Limits") && <li className="p-0 mt-2"><NavLink to="/dashboard/sg-limits" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaShieldAlt />Limits &amp; Alerts</NavLink></li>}
               {can("SG Media Library") && <li className="p-0 mt-2"><NavLink to="/dashboard/sg-media" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaImage />Media Library</NavLink></li>}
+            </ul>
+          </>
+        )}
+
+        {/* ── COMMUNICATION — PM_Matri_Admin's Communication (YouTube ...) ── */}
+        {sv(["YouTube"]) && (
+          <>
+            <li className="p-3 mt-2 text-white" onClick={() => toggleMenu("communication")} style={{ borderRadius: "5px", background: "#8BC34A", cursor: "pointer" }}>
+              <FaYoutube size={20} style={{ marginRight: "10px" }} />Communication
+            </li>
+            <ul className={show("communication")}>
+              {can("YouTube") && <li className="p-0 mt-2"><NavLink to="/dashboard/youtube" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaYoutube />YouTube</NavLink></li>}
             </ul>
           </>
         )}
