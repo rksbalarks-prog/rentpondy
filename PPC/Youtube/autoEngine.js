@@ -1,0 +1,204 @@
+// YouTube AUTO engine — the brain. Picks active listings, builds a Short with
+// videoBuilder, uploads it to the connected channel, records what was shown
+// (30-day no-repeat), respects a daily cap + self-pace, and parks on quota.
+//
+// NOTHING happens unless BOTH switches are on (autoOn && shortsOn) — the cron
+// calls run() every 5 min and it returns immediately while off. Preview is a
+// dry build (no upload, no "shown" record) the owner can watch on demand.
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const yt = require('./client');
+const builder = require('./videoBuilder');
+const { YtAutoSettings, YtAutoShown, YtVideoQueue } = require('./autoModels');
+const { YtLog } = require('./models');
+const AddModel = require('../AddModel');
+
+const APP = path.resolve(__dirname, '..');            // /opt/pondy/rentpondy-api (live) or repo PPC/
+const UPLOADS = path.join(APP, 'uploads');
+const PUBLIC_UPLOADS = process.env.YT_PUBLIC_UPLOADS || 'https://rentpondy.com/PPC/uploads';
+const REPEAT_DAYS = 30;
+const MIN_CARDS = 3;
+
+function log(action, detail, who) { return YtLog.create({ action, detail: String(detail || '').slice(0, 500), who: who || '' }).catch(() => {}); }
+
+async function getSettings() {
+  let d = await YtAutoSettings.findOne({ key: 'main' });
+  if (!d) { try { d = await YtAutoSettings.create({ key: 'main' }); } catch (_) { d = await YtAutoSettings.findOne({ key: 'main' }); } }
+  return d;
+}
+
+async function saveSettings(input = {}, who = '') {
+  const d = await getSettings();
+  const bools = ['autoOn', 'shortsOn', 'eveningOn', 'voiceOn', 'musicOn', 'fbOn', 'igOn'];
+  for (const k of bools) if (k in input) d[k] = !!input[k];
+  if ('shortsPerDay' in input) d.shortsPerDay = Math.min(4, Math.max(1, parseInt(input.shortsPerDay, 10) || 1));
+  if ('cardsPerShort' in input) d.cardsPerShort = Math.min(9, Math.max(3, parseInt(input.cardsPerShort, 10) || 6));
+  if ('dailyCap' in input) d.dailyCap = Math.min(10, Math.max(1, parseInt(input.dailyCap, 10) || 1));
+  if (typeof input.officePhone === 'string' && input.officePhone.trim()) d.officePhone = input.officePhone.trim();
+  if (typeof input.brandColor === 'string' && input.brandColor.trim()) d.brandColor = input.brandColor.trim();
+  if (typeof input.logoPath === 'string' && input.logoPath.trim()) d.logoPath = input.logoPath.trim();
+  if (typeof input.siteText === 'string' && input.siteText.trim()) d.siteText = input.siteText.trim();
+  d.updatedBy = who;
+  await d.save();
+  await log('auto-settings', JSON.stringify({ autoOn: d.autoOn, shortsOn: d.shortsOn, perDay: d.shortsPerDay }), who);
+  return d;
+}
+
+function resolvePhoto(s) {
+  if (!s || /^https?:/i.test(String(s))) return null;
+  const p = String(s).startsWith('/') ? String(s) : path.join(APP, String(s));
+  return fs.existsSync(p) ? p : null;
+}
+const ok = (v) => { const s = String(v == null ? '' : v).trim().toLowerCase(); return s && s !== 'undefined' && s !== 'null'; };
+
+// Pick `count` eligible listings: active + photos on disk + some locality,
+// not shown in the last 30 days, never-shown first then newest.
+async function pickListings(count) {
+  const since = new Date(Date.now() - REPEAT_DAYS * 86400000);
+  const recent = await YtAutoShown.distinct('rentId', { shownAt: { $gte: since } });
+  const everShown = await YtAutoShown.distinct('rentId');
+  const recentSet = new Set(recent);
+  const everSet = new Set(everShown);
+
+  const cand = await AddModel.find(
+    { status: 'active', isDeleted: { $ne: true }, photos: { $exists: true, $not: { $size: 0 } } },
+    { rentId: 1, propertyType: 1, propertyMode: 1, bedrooms: 1, rentType: 1, rentalAmount: 1, callForRent: 1, area: 1, city: 1, district: 1, furnished: 1, totalArea: 1, areaUnit: 1, photos: 1, createdAt: 1 }
+  ).sort({ createdAt: -1 }).limit(200).lean();
+
+  const eligible = [];
+  for (const p of cand) {
+    if (recentSet.has(p.rentId)) continue;
+    if (!ok(p.area) && !ok(p.city) && !ok(p.district)) continue;
+    const ph = (p.photos || []).map(resolvePhoto).find(Boolean);
+    if (!ph) continue;
+    eligible.push({ p, ph, fresh: !everSet.has(p.rentId) });
+  }
+  eligible.sort((a, b) => (b.fresh - a.fresh)); // never-shown first, stable (already newest-first)
+  return eligible.slice(0, count);
+}
+
+function seo(items, o) {
+  const areas = [...new Set(items.map((x) => x.p.area).filter(ok))].slice(0, 4);
+  const where = areas.length ? areas.join(', ') : 'Puducherry';
+  const title = `Houses & flats for rent in ${where} | ${o.siteText}`.slice(0, 95);
+  const body = items.map((x) => {
+    const L = builder.lines(x.p);
+    return `• ${L.title} — ${L.rent} — ${L.loc}`;
+  }).join('\n');
+  const desc = `Latest rental listings in Puducherry.\n\n${body}\n\n📞 Call / WhatsApp: ${o.officePhone}\n🌐 ${o.siteText}\n\n#rentpondy #houseforrent #puducherry #pondicherry #rental`;
+  const tags = ['rent pondy', 'house for rent pondicherry', 'flat for rent puducherry', 'rental', 'puducherry', 'pondicherry', ...areas.map((a) => a.toLowerCase())];
+  return { title, description: desc, tags };
+}
+
+function opts(d) {
+  return { office: d.officePhone, color: d.brandColor, logo: d.logoPath, site: d.siteText };
+}
+
+// On-demand DRY build: make one Short, drop it in public uploads, return the URL.
+// Does NOT upload and does NOT record "shown" (so it never burns the pool).
+async function buildPreview(count) {
+  const d = await getSettings();
+  const n = Math.min(9, Math.max(MIN_CARDS, count || d.cardsPerShort));
+  const items = await pickListings(n);
+  if (items.length < 2) throw new Error('Not enough fresh listings with photos right now (got ' + items.length + ').');
+  const { mp4, thumb } = await builder.buildShort(items, { ...opts(d), outDir: UPLOADS });
+  const name = path.basename(mp4), tname = path.basename(thumb);
+  await log('preview', 'built ' + items.map((x) => '#' + x.p.rentId).join(' '));
+  return {
+    cards: items.length,
+    videoUrl: PUBLIC_UPLOADS + '/' + name,
+    thumbUrl: PUBLIC_UPLOADS + '/' + tname,
+    rentIds: items.map((x) => x.p.rentId),
+  };
+}
+
+// IST day start, for "uploaded today" counting.
+function istDayStart() {
+  const ist = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
+  ist.setHours(0, 0, 0, 0);
+  return new Date(ist.getTime() - (330 + new Date().getTimezoneOffset()) * 60000);
+}
+
+async function uploadedToday() {
+  return YtVideoQueue.countDocuments({ status: 'uploaded', uploadedAt: { $gte: istDayStart() } });
+}
+
+// The 5-minute tick. dry=true logs what it WOULD do without building/uploading.
+async function run(dry = false) {
+  const d = await getSettings();
+  if (!d.autoOn || !d.shortsOn) return { skipped: 'off' };
+  const conn = await yt.settingsDoc();
+  if (!yt.isConnected(conn)) return { skipped: 'not connected' };
+  if (d.quotaParkedTill && new Date(d.quotaParkedTill).getTime() > Date.now()) return { skipped: 'quota parked' };
+
+  const perDay = Math.max(1, d.shortsPerDay);
+  const cap = Math.max(perDay, d.dailyCap);
+  const done = await uploadedToday();
+  if (done >= cap) return { skipped: 'daily cap (' + cap + ') reached' };
+
+  // self-pace: spread perDay uploads across the day
+  const gapMin = Math.max(5, Math.floor((24 * 60) / perDay) - 2);
+  if (d.lastUploadAt && (Date.now() - new Date(d.lastUploadAt).getTime()) < gapMin * 60000) {
+    return { skipped: 'waiting for next slot (' + gapMin + 'm gap)' };
+  }
+
+  const items = await pickListings(d.cardsPerShort);
+  if (items.length < MIN_CARDS) { await log('auto-skip', 'only ' + items.length + ' fresh listings'); return { skipped: 'too few listings' }; }
+
+  if (dry) { await log('auto-dry', 'would upload ' + items.map((x) => '#' + x.p.rentId).join(' ')); return { dry: true, rentIds: items.map((x) => x.p.rentId) }; }
+
+  const meta = seo(items, d);
+  const q = await YtVideoQueue.create({ kind: 'short', rentIds: items.map((x) => x.p.rentId), title: meta.title, status: 'queued' });
+  let built;
+  try {
+    built = await builder.buildShort(items, { ...opts(d), outDir: UPLOADS });
+    q.filePath = built.mp4; q.thumbPath = built.thumb; await q.save();
+    const video = await yt.uploadVideo(built.mp4, { ...meta, privacyStatus: 'public' });
+    q.youtubeId = video.id; q.status = 'uploaded'; q.uploadedAt = new Date(); await q.save();
+    // record shown (30-day no-repeat)
+    await YtAutoShown.insertMany(items.map((x) => ({ rentId: x.p.rentId, videoId: video.id })));
+    d.lastUploadAt = new Date(); d.lastError = ''; await d.save();
+    try { await yt.setThumbnail(video.id, built.thumb); } catch (_) {} // best effort
+    await log('auto-upload', video.id + ' ' + items.map((x) => '#' + x.p.rentId).join(' '));
+    // clean the local files (keep disk tidy)
+    try { fs.unlinkSync(built.mp4); } catch (_) {}
+    try { fs.unlinkSync(built.thumb); } catch (_) {}
+    return { uploaded: video.id, rentIds: items.map((x) => x.p.rentId) };
+  } catch (e) {
+    q.status = 'failed'; q.error = e.message; q.attempts += 1; await q.save();
+    if (e.reason === 'quotaExceeded') {
+      // park until ~next midnight Pacific (≈12:30 IST). Items NOT recorded, so they come again.
+      const park = new Date(); park.setUTCHours(park.getUTCHours() + 8); // ~ next reset window (coarse)
+      d.quotaParkedTill = park; await d.save();
+      await log('auto-quota', 'quota exceeded — parked till ' + park.toISOString());
+      return { skipped: 'quota exceeded' };
+    }
+    d.lastError = e.message; await d.save();
+    await log('auto-error', e.message);
+    try { if (built && built.mp4) fs.unlinkSync(built.mp4); } catch (_) {}
+    return { error: e.message };
+  }
+}
+
+async function status() {
+  const d = await getSettings();
+  const conn = await yt.settingsDoc();
+  return {
+    autoOn: d.autoOn, shortsOn: d.shortsOn, eveningOn: d.eveningOn, voiceOn: d.voiceOn, musicOn: d.musicOn, fbOn: d.fbOn, igOn: d.igOn,
+    shortsPerDay: d.shortsPerDay, cardsPerShort: d.cardsPerShort, dailyCap: d.dailyCap,
+    officePhone: d.officePhone, brandColor: d.brandColor, logoPath: d.logoPath, siteText: d.siteText,
+    connected: yt.isConnected(conn),
+    uploadedToday: await uploadedToday(),
+    lastUploadAt: d.lastUploadAt, quotaParkedTill: d.quotaParkedTill, lastError: d.lastError,
+    poolFresh: (await pickListings(999)).length,
+  };
+}
+
+async function recent(n) {
+  return YtVideoQueue.find({}).sort({ createdAt: -1 }).limit(n || 30).lean();
+}
+
+module.exports = { getSettings, saveSettings, buildPreview, run, status, recent, pickListings };

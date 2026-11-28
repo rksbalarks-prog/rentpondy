@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Spinner, Form, Modal } from 'react-bootstrap';
-import { ytGet, ytPost } from './ytApi';
+import { ytGet, ytPost, autoGet, autoPost } from './ytApi';
 
 const card = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16 };
 const fmtNum = (n) => (Number(n) || 0).toLocaleString('en-IN');
@@ -32,6 +32,15 @@ export default function Youtube() {
   const [cmLoading, setCmLoading] = useState(false);
   const [replyText, setReplyText] = useState({});
 
+  const [tab, setTab] = useState('manual');
+  const [auto, setAuto] = useState(null);
+  const [autoForm, setAutoForm] = useState(null);
+  const [autoSaving, setAutoSaving] = useState(false);
+  const [autoBusy, setAutoBusy] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [runRes, setRunRes] = useState(null);
+  const [log, setLog] = useState([]);
+
   const loadCfg = useCallback(async () => {
     try { const c = await ytGet('/config'); setCfg(c); setErr(''); return c; }
     catch (e) { setErr(e.message); return null; }
@@ -45,6 +54,11 @@ export default function Youtube() {
       setVNext(d.nextPageToken || '');
     } catch (e) { setMsg({ type: 'danger', text: e.message }); }
     finally { setVLoading(false); }
+  }, []);
+
+  const loadAuto = useCallback(async () => {
+    try { const r = await autoGet('/config'); setAuto(r.auto); setAutoForm(r.auto); }
+    catch (e) { setMsg({ type: 'danger', text: e.message }); }
   }, []);
 
   useEffect(() => {
@@ -61,6 +75,8 @@ export default function Youtube() {
       if (c && c.connected) loadVideos();
     })();
   }, [loadCfg, loadVideos]);
+
+  useEffect(() => { if (tab === 'auto' && !auto) loadAuto(); }, [tab, auto, loadAuto]);
 
   async function saveKeys() {
     setSaving(true);
@@ -126,6 +142,32 @@ export default function Youtube() {
     catch (e) { setMsg({ type: 'danger', text: e.message }); }
   }
 
+  // ── Auto-publish handlers ──
+  const setF = (k, v) => setAutoForm((s) => ({ ...s, [k]: v }));
+  async function saveAuto() {
+    setAutoSaving(true);
+    try { const r = await autoPost('/settings', autoForm); setAuto(r.auto); setAutoForm(r.auto); setMsg({ type: 'success', text: 'Settings saved ✓' }); }
+    catch (e) { setMsg({ type: 'danger', text: e.message }); }
+    finally { setAutoSaving(false); }
+  }
+  async function doPreview() {
+    setAutoBusy('preview'); setPreview(null);
+    try { const r = await autoPost('/preview', { cards: autoForm.cardsPerShort }); setPreview(r); setMsg({ type: 'success', text: 'Preview built (' + r.cards + ' cards) — nothing uploaded.' }); }
+    catch (e) { setMsg({ type: 'danger', text: e.message }); }
+    finally { setAutoBusy(''); }
+  }
+  async function doRunOnce() {
+    if (!window.confirm('Run one cycle now?\n\nIf Auto-publish + Shorts are ON and the channel is connected, this will BUILD AND UPLOAD one Short to YouTube right now.')) return;
+    setAutoBusy('run'); setRunRes(null);
+    try { const r = await autoPost('/run-once', {}); setRunRes(r.result); await loadAuto(); }
+    catch (e) { setMsg({ type: 'danger', text: e.message }); }
+    finally { setAutoBusy(''); }
+  }
+  async function loadLog() {
+    try { const r = await autoGet('/log'); setLog(r.items || []); }
+    catch (e) { setMsg({ type: 'danger', text: e.message }); }
+  }
+
   const connected = cfg && cfg.connected;
   const configured = cfg && cfg.configured;
   const ch = cfg && cfg.channel;
@@ -142,11 +184,17 @@ export default function Youtube() {
         )}
       </div>
 
+      <div style={{ display: 'flex', gap: 6, marginBottom: 14, borderBottom: '1px solid #e5e7eb', paddingBottom: 10 }}>
+        <Button size="sm" variant={tab === 'manual' ? 'primary' : 'outline-primary'} onClick={() => setTab('manual')}>Channel &amp; comments</Button>
+        <Button size="sm" variant={tab === 'auto' ? 'primary' : 'outline-primary'} onClick={() => setTab('auto')}>⚡ Auto-publish</Button>
+      </div>
+
       {msg && <Alert variant={msg.type} dismissible onClose={() => setMsg(null)} style={{ fontSize: 13 }}>{msg.text}</Alert>}
       {err && <Alert variant="danger" style={{ fontSize: 13 }}>Could not reach the server: {err}</Alert>}
       {cfg && cfg.lastError ? <Alert variant="warning" style={{ fontSize: 13 }}>Last error from YouTube: {cfg.lastError}</Alert> : null}
       {!cfg && !err && <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Spinner size="sm" animation="border" /> Loading…</div>}
 
+      {tab === 'manual' && (<>
       {/* Connection / settings */}
       {cfg && !connected && (
         <div style={card}>
@@ -224,6 +272,106 @@ export default function Youtube() {
             </div>
           )}
         </div>
+      )}
+
+      </>)}
+
+      {/* Auto-publish tab */}
+      {tab === 'auto' && (
+        !autoForm ? (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Spinner size="sm" animation="border" /> Loading…</div>
+        ) : (
+          <>
+            {!auto.connected && (
+              <Alert variant="warning" style={{ fontSize: 13 }}>
+                Connect your channel in the <b>Channel &amp; comments</b> tab first. Auto-publish also needs upload permission — if you connected before this feature was added, <b>Disconnect and Connect again</b> to grant it.
+              </Alert>
+            )}
+
+            <div style={card}>
+              <h5 style={{ marginTop: 0 }}>⚡ Auto-publish — status</h5>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, fontSize: 13 }}>
+                <span>Channel: <b style={{ color: auto.connected ? '#16a34a' : '#dc2626' }}>{auto.connected ? 'connected' : 'not connected'}</b></span>
+                <span>Master: <b>{auto.autoOn ? 'ON' : 'OFF'}</b></span>
+                <span>Shorts: <b>{auto.shortsOn ? 'ON' : 'OFF'}</b></span>
+                <span>Uploaded today: <b>{auto.uploadedToday}</b></span>
+                <span>Fresh pool: <b>{auto.poolFresh}</b> listings</span>
+                {auto.lastUploadAt && <span>Last upload: {fmtDate(auto.lastUploadAt)}</span>}
+              </div>
+              {auto.lastError ? <div style={{ color: '#b45309', fontSize: 12, marginTop: 8 }}>Last error: {auto.lastError}</div> : null}
+              {auto.quotaParkedTill && new Date(auto.quotaParkedTill) > new Date() ? <div style={{ color: '#b45309', fontSize: 12, marginTop: 4 }}>Quota parked until {new Date(auto.quotaParkedTill).toLocaleString('en-IN')}</div> : null}
+            </div>
+
+            <div style={card}>
+              <h5 style={{ marginTop: 0 }}>Switches</h5>
+              <p style={{ fontSize: 12, color: '#64748b', marginTop: -4 }}>Nothing posts unless <b>both</b> Master and Shorts are ON. Start small.</p>
+              <Form.Check type="switch" id="autoOn" label="Master — allow automatic uploads" checked={!!autoForm.autoOn} onChange={(e) => setF('autoOn', e.target.checked)} />
+              <Form.Check type="switch" id="shortsOn" label="Shorts — post vertical Shorts from listings" checked={!!autoForm.shortsOn} onChange={(e) => setF('shortsOn', e.target.checked)} className="mt-2" />
+              <div style={{ display: 'flex', gap: 20, marginTop: 12, flexWrap: 'wrap' }}>
+                <Form.Group>
+                  <Form.Label style={{ fontSize: 12, fontWeight: 600 }}>Shorts per day</Form.Label>
+                  <Form.Select size="sm" style={{ width: 90 }} value={autoForm.shortsPerDay} onChange={(e) => setF('shortsPerDay', +e.target.value)}>
+                    {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </Form.Select>
+                </Form.Group>
+                <Form.Group>
+                  <Form.Label style={{ fontSize: 12, fontWeight: 600 }}>Listings per Short</Form.Label>
+                  <Form.Select size="sm" style={{ width: 90 }} value={autoForm.cardsPerShort} onChange={(e) => setF('cardsPerShort', +e.target.value)}>
+                    {[3, 4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </Form.Select>
+                </Form.Group>
+                <Form.Group style={{ flex: 1, minWidth: 220 }}>
+                  <Form.Label style={{ fontSize: 12, fontWeight: 600 }}>Office call / WhatsApp number (shown on video)</Form.Label>
+                  <Form.Control size="sm" value={autoForm.officePhone || ''} onChange={(e) => setF('officePhone', e.target.value)} />
+                </Form.Group>
+              </div>
+              <div style={{ marginTop: 12, fontSize: 12, color: '#94a3b8' }}>Coming next (greyed out): evening round-up, voice-over, Facebook &amp; Instagram repost, YouTube Live.</div>
+              <div style={{ display: 'flex', gap: 16, marginTop: 6 }}>
+                <Form.Check type="switch" id="eveningOn" label="Evening video" disabled checked={false} readOnly />
+                <Form.Check type="switch" id="fbOn" label="Facebook" disabled checked={false} readOnly />
+                <Form.Check type="switch" id="igOn" label="Instagram" disabled checked={false} readOnly />
+              </div>
+              <Button size="sm" variant="primary" className="mt-3" disabled={autoSaving} onClick={saveAuto}>{autoSaving ? 'Saving…' : 'Save switches'}</Button>
+            </div>
+
+            <div style={card}>
+              <h5 style={{ marginTop: 0 }}>Try it</h5>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <Button size="sm" variant="outline-success" disabled={autoBusy === 'preview'} onClick={doPreview}>{autoBusy === 'preview' ? 'Building…' : '🎬 Build preview (no upload)'}</Button>
+                <Button size="sm" variant="outline-danger" disabled={autoBusy === 'run'} onClick={doRunOnce}>{autoBusy === 'run' ? 'Running…' : '▶️ Run once now'}</Button>
+                <Button size="sm" variant="outline-secondary" onClick={loadLog}>Show recent log</Button>
+              </div>
+              {preview && (
+                <div style={{ marginTop: 12, fontSize: 13 }}>
+                  Built from {preview.cards} listings — nothing uploaded:
+                  <div style={{ display: 'flex', gap: 12, marginTop: 6, alignItems: 'flex-start' }}>
+                    {preview.thumbUrl && <img src={preview.thumbUrl} alt="" style={{ width: 90, borderRadius: 8, border: '1px solid #e5e7eb' }} />}
+                    <video src={preview.videoUrl} controls style={{ width: 240, borderRadius: 8, background: '#000' }} />
+                  </div>
+                  <a href={preview.videoUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>Open video ↗</a>
+                </div>
+              )}
+              {runRes && <div style={{ marginTop: 10, fontSize: 12, color: '#475569' }}>Result: <code>{JSON.stringify(runRes)}</code></div>}
+              {log.length > 0 && (
+                <div style={{ marginTop: 12, overflowX: 'auto' }}>
+                  <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+                    <thead><tr style={{ textAlign: 'left', color: '#64748b' }}><th>When</th><th>Kind</th><th>Listings</th><th>Status</th><th>Video</th></tr></thead>
+                    <tbody>
+                      {log.map((r) => (
+                        <tr key={r._id} style={{ borderTop: '1px solid #f1f5f9' }}>
+                          <td>{fmtDate(r.createdAt)}</td><td>{r.kind}</td>
+                          <td>{(r.rentIds || []).map((x) => '#' + x).join(' ')}</td>
+                          <td style={{ color: r.status === 'uploaded' ? '#16a34a' : r.status === 'failed' ? '#dc2626' : '#64748b' }}>{r.status}{r.error ? ' — ' + r.error : ''}</td>
+                          <td>{r.youtubeId ? <a href={'https://youtu.be/' + r.youtubeId} target="_blank" rel="noopener noreferrer">watch ↗</a> : ''}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
+        )
       )}
 
       {/* Comments modal */}

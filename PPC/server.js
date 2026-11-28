@@ -112,6 +112,8 @@ import autoExpire from './AutoExpire/index.js'; // nightly auto-expire (own coll
 import smartGrowth from './SmartGrowth/index.js';
 // YouTube panel ported from PM_Matri_Admin's Communication > YouTube (own yt_* collections + /yt/* routes)
 import youtube from './Youtube/index.js';
+import cron from 'node-cron';
+import ytAuto from './Youtube/autoEngine.js';
 // import RoleAccessRouter from './RoleAccess/RoleAccessRouter.js'; // Role Access routes
 
 // AI voice + chat assistant (additive layer — see ./assistant/).
@@ -841,7 +843,15 @@ app.use("/PPC", RcmRouter); // Call Management (/process/dashboard/rp.wfh) route
 app.use("/PPC", AdExpressRouter); // Adexpress import: /adexpress/* (staging only)
 app.use("/PPC", autoExpire.router); // Auto-expire: /auto-expire/status, /preview, /run-now, /mode
 app.use("/PPC", smartGrowth); // SmartGrowth WhatsApp: /sg/* (Chats, Send, Templates, Status, Report, Autobot ...)
-app.use("/PPC", youtube); // YouTube: /yt/* (connect, channel, videos, comments)
+app.use("/PPC", youtube); // YouTube: /yt/* (connect, channel, videos, comments) + /auto/* (auto-publish)
+
+// YouTube auto-publish tick (every 5 min). Guarded by the YT_AUTO_CRON env flag;
+// even when scheduled, NOTHING posts unless the admin switches (autoOn + shortsOn)
+// are on. See Youtube/autoEngine.js.
+if (process.env.YT_AUTO_CRON === '1') {
+  cron.schedule('*/5 * * * *', () => { ytAuto.run(false).catch((e) => console.error('[yt-auto]', e.message)); });
+  console.log('[yt-auto] 5-min auto-publish cron scheduled (switches still control posting)');
+}
 // app.use("/PPC", RoleAccessRouter); // Roles Access routes
 
 // ── WhatsApp (SmartGrowth AI campaign API) ───────────────────────────────────

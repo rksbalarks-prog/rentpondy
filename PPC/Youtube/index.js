@@ -22,6 +22,7 @@
 
 const express = require('express');
 const yt = require('./client');
+const auto = require('./autoEngine');
 const { YtLog } = require('./models');
 
 const router = express.Router();
@@ -29,6 +30,16 @@ const router = express.Router();
 const ok   = (res, data = {}) => res.json({ status: 'success', ...data });
 const fail = (res, message, extra = {}) => res.json({ status: 'error', message, ...extra });
 const who  = (req) => String(req.headers['x-admin-name'] || '').slice(0, 80);
+
+// Admin key-guard for the AUTO routes (these can toggle posting / build files).
+// Enforced when YT_ADMIN_KEY is set in PPC/.env; the admin frontend sends it in
+// x-admin-key. Left open only if the key is not configured yet.
+const AUTO_KEY = process.env.YT_ADMIN_KEY || '';
+function requireKey(req, res, next) {
+  if (!AUTO_KEY) return next();
+  if (String(req.headers['x-admin-key'] || '') === AUTO_KEY) return next();
+  return res.status(403).json({ status: 'error', message: 'admin key required' });
+}
 
 // The OAuth redirect URI must match EXACTLY what is registered in Google Cloud.
 // In production set YT_OAUTH_REDIRECT in PPC/.env; otherwise it is built from
@@ -150,6 +161,45 @@ router.post('/yt/comment/hide', async (req, res) => {
     await YtLog.create({ action: 'hide', who: who(req), detail: String(commentId) });
     ok(res);
   } catch (e) { fail(res, e.message); }
+});
+
+// ───────────────────────────── AUTO engine (Shorts auto-publish) ─────────────
+// All guarded by requireKey. Everything ships OFF; nothing posts until the owner
+// turns autoOn + shortsOn in this page AND re-connects for upload permission.
+
+router.get('/auto/config', requireKey, async (req, res) => {
+  try { ok(res, { status: 'success', auto: await auto.status() }); }
+  catch (e) { fail(res, e.message); }
+});
+
+router.post('/auto/settings', requireKey, async (req, res) => {
+  try { await auto.saveSettings(req.body || {}, who(req)); ok(res, { auto: await auto.status() }); }
+  catch (e) { fail(res, e.message); }
+});
+
+// Dry build one Short now and return its public URL (NO upload, NO "shown" record).
+router.post('/auto/preview', requireKey, async (req, res) => {
+  try {
+    const count = parseInt((req.body && req.body.cards) || 0, 10) || 0;
+    const r = await auto.buildPreview(count);
+    ok(res, r);
+  } catch (e) { fail(res, e.message); }
+});
+
+// Manually run one tick now (respects every switch; for the owner to test the
+// first real upload without waiting for the cron).
+router.post('/auto/run-once', requireKey, async (req, res) => {
+  try {
+    const dry = !!(req.body && req.body.dry);
+    const r = await auto.run(dry);
+    await YtLog.create({ action: 'run-once', who: who(req), detail: JSON.stringify(r) });
+    ok(res, { result: r });
+  } catch (e) { fail(res, e.message); }
+});
+
+router.get('/auto/log', requireKey, async (req, res) => {
+  try { ok(res, { items: await auto.recent(parseInt(req.query.n, 10) || 30) }); }
+  catch (e) { fail(res, e.message); }
 });
 
 module.exports = router;

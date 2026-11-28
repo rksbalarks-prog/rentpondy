@@ -9,6 +9,7 @@
 // Every call throws on failure with Google's own error message; the routes
 // turn that into { status:'error', message }.
 
+const fs = require('fs');
 const axios = require('axios');
 const { YtSettings } = require('./models');
 
@@ -16,14 +17,18 @@ const OAUTH_AUTH   = 'https://accounts.google.com/o/oauth2/v2/auth';
 const OAUTH_TOKEN  = 'https://oauth2.googleapis.com/token';
 const OAUTH_REVOKE = 'https://oauth2.googleapis.com/revoke';
 const API          = 'https://www.googleapis.com/youtube/v3';
+const UPLOAD       = 'https://www.googleapis.com/upload/youtube/v3';
 const USER_AGENT   = 'RentPondy-Admin-YouTube/1.0';
 
 // readonly = list channel/videos/comments; force-ssl = reply to / moderate
-// comments. access_type=offline + prompt=consent so we always get a refresh
-// token back.
+// comments; upload = videos.insert (the auto engine posts with this). After
+// adding `upload` the owner must RE-CONNECT once — the old refresh token does
+// not carry it. access_type=offline + prompt=consent so we always get a
+// refresh token back.
 const SCOPES = [
   'https://www.googleapis.com/auth/youtube.readonly',
   'https://www.googleapis.com/auth/youtube.force-ssl',
+  'https://www.googleapis.com/auth/youtube.upload',
 ];
 
 async function settingsDoc() {
@@ -217,6 +222,88 @@ function hideComment(commentId) {
   return api('POST', '/comments/setModerationStatus', { params: { id: commentId, moderationStatus: 'rejected' } });
 }
 
+// Returns true once the connected channel has upload scope (i.e. the owner
+// re-connected after we added it). We detect it lazily: a videos.insert that
+// fails with 403 insufficientPermissions means re-connect is needed.
+function uploadScopeHint(err) {
+  const m = String(err && err.message || '').toLowerCase();
+  return m.includes('insufficient') || m.includes('scope') ? ' (re-connect the channel to grant upload permission)' : '';
+}
+
+// Resumable upload (our Shorts are < a few MB, so one PUT after the start).
+// meta: { title, description, tags[], privacyStatus, categoryId, madeForKids }.
+// Returns the created video resource { id, snippet, status, ... }.
+async function uploadVideo(filePath, meta = {}) {
+  const d = await settingsDoc();
+  const token = await accessToken(d);
+  const size = fs.statSync(filePath).size;
+  const body = {
+    snippet: {
+      title: (meta.title || 'Rent Pondy').slice(0, 95),
+      description: meta.description || '',
+      tags: Array.isArray(meta.tags) ? meta.tags.slice(0, 30) : undefined,
+      categoryId: meta.categoryId || '22',
+    },
+    status: {
+      privacyStatus: meta.privacyStatus || 'public',
+      selfDeclaredMadeForKids: meta.madeForKids === true,
+    },
+  };
+  let init;
+  try {
+    init = await axios.post(UPLOAD + '/videos?uploadType=resumable&part=snippet,status', body, {
+      headers: {
+        Authorization: 'Bearer ' + token, 'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': 'video/*', 'X-Upload-Content-Length': String(size), 'User-Agent': USER_AGENT,
+      },
+      timeout: 30000,
+    });
+  } catch (e) {
+    const g = e.response && e.response.data && e.response.data.error;
+    const err = new Error(((g && g.message) || e.message) + uploadScopeHint({ message: (g && g.message) || e.message }));
+    err.reason = g && g.errors && g.errors[0] && g.errors[0].reason; // e.g. quotaExceeded
+    err.status = e.response && e.response.status;
+    throw err;
+  }
+  const uploadUrl = init.headers.location;
+  if (!uploadUrl) throw new Error('No resumable upload URL from YouTube.');
+  const put = await axios.put(uploadUrl, fs.createReadStream(filePath), {
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'video/*', 'Content-Length': String(size), 'User-Agent': USER_AGENT },
+    maxBodyLength: Infinity, maxContentLength: Infinity, timeout: 180000,
+  });
+  return put.data;
+}
+
+// Best-effort custom thumbnail (needs channel verification; never fatal).
+async function setThumbnail(videoId, filePath) {
+  const d = await settingsDoc();
+  const token = await accessToken(d);
+  const r = await axios.post(UPLOAD + '/thumbnails/set?videoId=' + encodeURIComponent(videoId), fs.createReadStream(filePath), {
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg', 'User-Agent': USER_AGENT },
+    maxBodyLength: Infinity, timeout: 60000,
+  });
+  return r.data;
+}
+
+// Find a playlist by title, or create it. Returns the playlist id.
+async function ensurePlaylist(title) {
+  const list = await api('GET', '/playlists', { params: { part: 'snippet', mine: 'true', maxResults: 50 } });
+  const found = (list.items || []).find((p) => p.snippet && p.snippet.title === title);
+  if (found) return found.id;
+  const made = await api('POST', '/playlists', {
+    params: { part: 'snippet,status' },
+    data: { snippet: { title }, status: { privacyStatus: 'public' } },
+  });
+  return made.id;
+}
+
+function addToPlaylist(playlistId, videoId) {
+  return api('POST', '/playlistItems', {
+    params: { part: 'snippet' },
+    data: { snippet: { playlistId, resourceId: { kind: 'youtube#video', videoId } } },
+  });
+}
+
 async function disconnect() {
   const d = await settingsDoc();
   const rt = d.refreshToken;
@@ -238,5 +325,6 @@ module.exports = {
   settingsDoc, isConfigured, isConnected,
   authUrl, exchangeCode, accessToken,
   fetchChannel, listVideos, listComments, replyComment, hideComment, disconnect,
+  uploadVideo, setThumbnail, ensurePlaylist, addToPlaylist,
   SCOPES,
 };

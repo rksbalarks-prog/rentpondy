@@ -40,3 +40,16 @@ function rethrow(err) {
 
 export const ytGet = (path, params) => http.get(path, { params }).then(unwrap, rethrow);
 export const ytPost = (path, body) => http.post(path, body).then(unwrap, rethrow);
+
+// ── Auto-publish engine (/auto/*). Same identity header, plus the admin key
+// guard (REACT_APP_YT_ADMIN_KEY) the backend enforces when YT_ADMIN_KEY is set.
+export const AUTO_BASE = `${API_ROOT.replace(/\/+$/, '')}/auto`;
+const httpAuto = axios.create({ baseURL: AUTO_BASE, timeout: 180000 });
+httpAuto.interceptors.request.use((cfg) => {
+  try { const n = localStorage.getItem('adminName') || ''; if (n) cfg.headers['x-admin-name'] = n; } catch (_) {}
+  const key = process.env.REACT_APP_YT_ADMIN_KEY || '';
+  if (key) cfg.headers['x-admin-key'] = key;
+  return cfg;
+});
+export const autoGet = (path, params) => httpAuto.get(path, { params }).then(unwrap, rethrow);
+export const autoPost = (path, body) => httpAuto.post(path, body).then(unwrap, rethrow);
