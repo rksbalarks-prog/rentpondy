@@ -1,0 +1,33 @@
+{
+ "name": "rent_hi_ta_more",
+ "category": "UTILITY",
+ "language": "ta",
+ "components": [
+  {
+   "type": "BODY",
+   "text": "வணக்கம் 👋\n\nநீங்கள் Rent Pondy-ஐ தொடர்பு கொண்டீர்கள்.\n\nஉங்கள் கோரிக்கையை சரியாக அனுப்ப, நீங்கள் யார் என்று தேர்வு செய்யுங்கள்:\n\n👤 Owner\n🔑 Tenant"
+  },
+  {
+   "type": "FOOTER",
+   "text": "rentpondy.com"
+  },
+  {
+   "type": "BUTTONS",
+   "buttons": [
+    {
+     "type": "QUICK_REPLY",
+     "text": "Owner"
+    },
+    {
+     "type": "QUICK_REPLY",
+     "text": "Tenant"
+    },
+    {
+     "type": "QUICK_REPLY",
+     "text": "More"
+    }
+   ]
+  }
+ ],
+ "approveForAll": false
+}

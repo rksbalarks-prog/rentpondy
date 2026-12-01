@@ -1,0 +1,38 @@
+{
+ "name": "rent_welcome_more",
+ "category": "UTILITY",
+ "language": "en_US",
+ "components": [
+  {
+   "type": "HEADER",
+   "format": "TEXT",
+   "text": "Rent Pondy"
+  },
+  {
+   "type": "BODY",
+   "text": "Hi 👋\n\n✅ Thanks for contacting Rent Pondy.\n\nSo we can assist you faster, please let us know who you are — tap below:\n\n👤 Owner\n🔑 Tenant"
+  },
+  {
+   "type": "FOOTER",
+   "text": "rentpondy.com"
+  },
+  {
+   "type": "BUTTONS",
+   "buttons": [
+    {
+     "type": "QUICK_REPLY",
+     "text": "Owner"
+    },
+    {
+     "type": "QUICK_REPLY",
+     "text": "Tenant"
+    },
+    {
+     "type": "QUICK_REPLY",
+     "text": "More"
+    }
+   ]
+  }
+ ],
+ "approveForAll": false
+}

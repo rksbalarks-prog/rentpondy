@@ -20,6 +20,9 @@ const { RegisterBot } = require('./engine/registerBot');
 const LOG = '[SmartGrowth]';
 const tasks = [];
 const regTasks = [];
+// How often the register bot reads the WhatsApp inbox (node-cron, seconds field).
+// Every 10 s so a tap is answered in seconds; a slow pass is skipped, never doubled.
+const REGISTER_EVERY = process.env.SG_REGISTER_EVERY || '*/10 * * * * *';
 const busy = {};
 
 async function guarded(name, fn) {
@@ -65,11 +68,11 @@ function startRegister() {
     return;
   }
   const opts = { timezone: 'Asia/Kolkata' };
-  regTasks.push(cron.schedule('* * * * *', () => guarded('register', async () => {
+  regTasks.push(cron.schedule(REGISTER_EVERY, () => guarded('register', async () => {
     const r = new RegisterBot();
     return { sent: await r.run(), log: r.log };
   }), opts));
-  console.log(LOG, 'register responder armed — Owner/Tenant taps open the forms every minute.');
+  console.log(LOG, 'register responder armed — Owner/Tenant taps answered every 10 s (' + REGISTER_EVERY + ').');
 }
 
 function stopRegister() {

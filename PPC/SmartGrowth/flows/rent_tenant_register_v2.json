@@ -1,0 +1,889 @@
+{
+ "version": "7.3",
+ "screens": [
+  {
+   "id": "TENANT",
+   "title": "Find a rental",
+   "terminal": true,
+   "success": true,
+   "data": {},
+   "layout": {
+    "type": "SingleColumnLayout",
+    "children": [
+     {
+      "type": "TextHeading",
+      "text": "Find a rental on Rent Pondy"
+     },
+     {
+      "type": "TextBody",
+      "text": "Fill what you can — nothing is compulsory. We will call you with matching homes."
+     },
+     {
+      "type": "Form",
+      "name": "tenant",
+      "children": [
+       {
+        "type": "Dropdown",
+        "name": "rent_budget",
+        "label": "Rent budget (per month)",
+        "required": false,
+        "data-source": [
+         {
+          "id": "below_5000",
+          "title": "Below ₹5,000"
+         },
+         {
+          "id": "5000_10000",
+          "title": "₹5,000 - ₹10,000"
+         },
+         {
+          "id": "10000_15000",
+          "title": "₹10,000 - ₹15,000"
+         },
+         {
+          "id": "15000_20000",
+          "title": "₹15,000 - ₹20,000"
+         },
+         {
+          "id": "20000_30000",
+          "title": "₹20,000 - ₹30,000"
+         },
+         {
+          "id": "30000_50000",
+          "title": "₹30,000 - ₹50,000"
+         },
+         {
+          "id": "above_50000",
+          "title": "Above ₹50,000"
+         }
+        ]
+       },
+       {
+        "type": "TextInput",
+        "name": "tenant_name",
+        "label": "Your name",
+        "input-type": "text",
+        "required": false
+       },
+       {
+        "type": "Dropdown",
+        "name": "property_mode",
+        "label": "Property mode",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Residential",
+          "title": "Residential"
+         },
+         {
+          "id": "Commercial",
+          "title": "Commercial"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "property_type",
+        "label": "Property type",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Apartment",
+          "title": "Apartment"
+         },
+         {
+          "id": "House",
+          "title": "House"
+         },
+         {
+          "id": "Villa",
+          "title": "Villa"
+         },
+         {
+          "id": "Farm House",
+          "title": "Farm House"
+         },
+         {
+          "id": "Plot",
+          "title": "Plot"
+         },
+         {
+          "id": "Land",
+          "title": "Land"
+         },
+         {
+          "id": "Hotel",
+          "title": "Hotel"
+         },
+         {
+          "id": "Resorts",
+          "title": "Resorts"
+         },
+         {
+          "id": "Commercial Building",
+          "title": "Commercial Building"
+         },
+         {
+          "id": "Guest House",
+          "title": "Guest House"
+         },
+         {
+          "id": "Godown",
+          "title": "Godown"
+         },
+         {
+          "id": "Industrial Building",
+          "title": "Industrial Building"
+         },
+         {
+          "id": "Shed",
+          "title": "Shed"
+         },
+         {
+          "id": "Agricultural Land",
+          "title": "Agricultural Land"
+         },
+         {
+          "id": "Others",
+          "title": "Others"
+         },
+         {
+          "id": "Space",
+          "title": "Space"
+         },
+         {
+          "id": "Bachelor Room",
+          "title": "Bachelor Room"
+         },
+         {
+          "id": "Shop / Office",
+          "title": "Shop / Office"
+         },
+         {
+          "id": "Function Hall",
+          "title": "Function Hall"
+         },
+         {
+          "id": "P/G Hostel",
+          "title": "P/G Hostel"
+         },
+         {
+          "id": "Home Stay",
+          "title": "Home Stay"
+         },
+         {
+          "id": "Dormitory",
+          "title": "Dormitory"
+         },
+         {
+          "id": "Any",
+          "title": "Any"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "rent_type",
+        "label": "Rent type",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Monthly",
+          "title": "Monthly"
+         },
+         {
+          "id": "Weekly",
+          "title": "Weekly"
+         },
+         {
+          "id": "Fortnightly",
+          "title": "Fortnightly"
+         },
+         {
+          "id": "Daily",
+          "title": "Daily"
+         },
+         {
+          "id": "Lease",
+          "title": "Lease"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "bedrooms",
+        "label": "Bedrooms",
+        "required": false,
+        "data-source": [
+         {
+          "id": "No",
+          "title": "No"
+         },
+         {
+          "id": "1",
+          "title": "1"
+         },
+         {
+          "id": "2",
+          "title": "2"
+         },
+         {
+          "id": "3",
+          "title": "3"
+         },
+         {
+          "id": "4",
+          "title": "4"
+         },
+         {
+          "id": "5",
+          "title": "5"
+         },
+         {
+          "id": "6",
+          "title": "6"
+         },
+         {
+          "id": "7",
+          "title": "7"
+         },
+         {
+          "id": "8",
+          "title": "8"
+         },
+         {
+          "id": "9",
+          "title": "9"
+         },
+         {
+          "id": "10",
+          "title": "10"
+         },
+         {
+          "id": "11",
+          "title": "11"
+         },
+         {
+          "id": "12",
+          "title": "12"
+         },
+         {
+          "id": "13",
+          "title": "13"
+         },
+         {
+          "id": "14",
+          "title": "14"
+         },
+         {
+          "id": "15",
+          "title": "15"
+         },
+         {
+          "id": "16",
+          "title": "16"
+         },
+         {
+          "id": "17",
+          "title": "17"
+         },
+         {
+          "id": "18",
+          "title": "18"
+         },
+         {
+          "id": "19",
+          "title": "19"
+         },
+         {
+          "id": "20",
+          "title": "20"
+         },
+         {
+          "id": "21",
+          "title": "21"
+         },
+         {
+          "id": "22",
+          "title": "22"
+         },
+         {
+          "id": "23",
+          "title": "23"
+         },
+         {
+          "id": "24",
+          "title": "24"
+         },
+         {
+          "id": "25",
+          "title": "25"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "floor_no",
+        "label": "Preferred floor",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Lower Basement",
+          "title": "Lower Basement"
+         },
+         {
+          "id": "basement",
+          "title": "basement"
+         },
+         {
+          "id": "Ground Floor",
+          "title": "Ground Floor"
+         },
+         {
+          "id": "1st Floor",
+          "title": "1st Floor"
+         },
+         {
+          "id": "2nd Floor",
+          "title": "2nd Floor"
+         },
+         {
+          "id": "3rd Floor",
+          "title": "3rd Floor"
+         },
+         {
+          "id": "4th Floor",
+          "title": "4th Floor"
+         },
+         {
+          "id": "5th Floor",
+          "title": "5th Floor"
+         },
+         {
+          "id": "6th Floor",
+          "title": "6th Floor"
+         },
+         {
+          "id": "7th Floor",
+          "title": "7th Floor"
+         },
+         {
+          "id": "8th Floor",
+          "title": "8th Floor"
+         },
+         {
+          "id": "9th Floor",
+          "title": "9th Floor"
+         },
+         {
+          "id": "10th Floor",
+          "title": "10th Floor"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "state",
+        "label": "State",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Puducherry",
+          "title": "Puducherry"
+         },
+         {
+          "id": "Andhra Pradesh",
+          "title": "Andhra Pradesh"
+         },
+         {
+          "id": "Arunachal Pradesh",
+          "title": "Arunachal Pradesh"
+         },
+         {
+          "id": "Assam",
+          "title": "Assam"
+         },
+         {
+          "id": "Bihar",
+          "title": "Bihar"
+         },
+         {
+          "id": "Chhattisgarh",
+          "title": "Chhattisgarh"
+         },
+         {
+          "id": "Goa",
+          "title": "Goa"
+         },
+         {
+          "id": "Gujarat",
+          "title": "Gujarat"
+         },
+         {
+          "id": "Haryana",
+          "title": "Haryana"
+         },
+         {
+          "id": "Himachal Pradesh",
+          "title": "Himachal Pradesh"
+         },
+         {
+          "id": "Jharkhand",
+          "title": "Jharkhand"
+         },
+         {
+          "id": "Karnataka",
+          "title": "Karnataka"
+         },
+         {
+          "id": "Kerala",
+          "title": "Kerala"
+         },
+         {
+          "id": "Madhya Pradesh",
+          "title": "Madhya Pradesh"
+         },
+         {
+          "id": "Maharashtra",
+          "title": "Maharashtra"
+         },
+         {
+          "id": "Manipur",
+          "title": "Manipur"
+         },
+         {
+          "id": "Meghalaya",
+          "title": "Meghalaya"
+         },
+         {
+          "id": "Mizoram",
+          "title": "Mizoram"
+         },
+         {
+          "id": "Nagaland",
+          "title": "Nagaland"
+         },
+         {
+          "id": "Odisha",
+          "title": "Odisha"
+         },
+         {
+          "id": "Punjab",
+          "title": "Punjab"
+         },
+         {
+          "id": "Rajasthan",
+          "title": "Rajasthan"
+         },
+         {
+          "id": "Sikkim",
+          "title": "Sikkim"
+         },
+         {
+          "id": "Tamil Nadu",
+          "title": "Tamil Nadu"
+         },
+         {
+          "id": "Telangana",
+          "title": "Telangana"
+         },
+         {
+          "id": "Tripura",
+          "title": "Tripura"
+         },
+         {
+          "id": "Uttar Pradesh",
+          "title": "Uttar Pradesh"
+         },
+         {
+          "id": "Uttarakhand",
+          "title": "Uttarakhand"
+         },
+         {
+          "id": "West Bengal",
+          "title": "West Bengal"
+         },
+         {
+          "id": "Andaman and Nicobar Islands",
+          "title": "Andaman and Nicobar Islands"
+         },
+         {
+          "id": "Chandigarh",
+          "title": "Chandigarh"
+         },
+         {
+          "id": "Dadra and Nagar Haveli and Daman and Diu",
+          "title": "Dadra and Nagar Haveli and Da…"
+         },
+         {
+          "id": "Delhi",
+          "title": "Delhi"
+         },
+         {
+          "id": "Jammu and Kashmir",
+          "title": "Jammu and Kashmir"
+         },
+         {
+          "id": "Ladakh",
+          "title": "Ladakh"
+         },
+         {
+          "id": "Lakshadweep",
+          "title": "Lakshadweep"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "area",
+        "label": "Preferred area",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Abishegapakkam",
+          "title": "Abishegapakkam"
+         },
+         {
+          "id": "Ariyankuppam",
+          "title": "Ariyankuppam"
+         },
+         {
+          "id": "Arumbarthapuram",
+          "title": "Arumbarthapuram"
+         },
+         {
+          "id": "Bahour",
+          "title": "Bahour"
+         },
+         {
+          "id": "Bommaiyarpalayam",
+          "title": "Bommaiyarpalayam"
+         },
+         {
+          "id": "Cathedral",
+          "title": "Cathedral"
+         },
+         {
+          "id": "Chinna Kalapet",
+          "title": "Chinna Kalapet"
+         },
+         {
+          "id": "Chinna Veerampatinam",
+          "title": "Chinna Veerampatinam"
+         },
+         {
+          "id": "Dharmapuri",
+          "title": "Dharmapuri"
+         },
+         {
+          "id": "Dupleix Nagar",
+          "title": "Dupleix Nagar"
+         },
+         {
+          "id": "Embalam",
+          "title": "Embalam"
+         },
+         {
+          "id": "Heritage Town",
+          "title": "Heritage Town"
+         },
+         {
+          "id": "IG Square",
+          "title": "IG Square"
+         },
+         {
+          "id": "Iyyanar Koil",
+          "title": "Iyyanar Koil"
+         },
+         {
+          "id": "Jipmer Campus",
+          "title": "Jipmer Campus"
+         },
+         {
+          "id": "Kadirkamam",
+          "title": "Kadirkamam"
+         },
+         {
+          "id": "Kalapet",
+          "title": "Kalapet"
+         },
+         {
+          "id": "Kanniakoil",
+          "title": "Kanniakoil"
+         },
+         {
+          "id": "Karayamputhur",
+          "title": "Karayamputhur"
+         },
+         {
+          "id": "Karuvadikuppam",
+          "title": "Karuvadikuppam"
+         },
+         {
+          "id": "Katterikuppam",
+          "title": "Katterikuppam"
+         },
+         {
+          "id": "Kirumampakkam",
+          "title": "Kirumampakkam"
+         },
+         {
+          "id": "Koodapakkam",
+          "title": "Koodapakkam"
+         },
+         {
+          "id": "Korkadu",
+          "title": "Korkadu"
+         },
+         {
+          "id": "Kottakuppam",
+          "title": "Kottakuppam"
+         },
+         {
+          "id": "Kottakuppam Puduthurai",
+          "title": "Kottakuppam Puduthurai"
+         },
+         {
+          "id": "Kunichempet",
+          "title": "Kunichempet"
+         },
+         {
+          "id": "Kuruvinatham",
+          "title": "Kuruvinatham"
+         },
+         {
+          "id": "Kurusukuppam",
+          "title": "Kurusukuppam"
+         },
+         {
+          "id": "Lawspet",
+          "title": "Lawspet"
+         },
+         {
+          "id": "Madukarai",
+          "title": "Madukarai"
+         },
+         {
+          "id": "Madagadipet",
+          "title": "Madagadipet"
+         },
+         {
+          "id": "Manalipet",
+          "title": "Manalipet"
+         },
+         {
+          "id": "Manapattu",
+          "title": "Manapattu"
+         },
+         {
+          "id": "Mangalam",
+          "title": "Mangalam"
+         },
+         {
+          "id": "Mannadipet",
+          "title": "Mannadipet"
+         },
+         {
+          "id": "Mettupalayam",
+          "title": "Mettupalayam"
+         },
+         {
+          "id": "MG Road",
+          "title": "MG Road"
+         },
+         {
+          "id": "Mission Street",
+          "title": "Mission Street"
+         },
+         {
+          "id": "Moolakulam",
+          "title": "Moolakulam"
+         },
+         {
+          "id": "Mudaliarpet",
+          "title": "Mudaliarpet"
+         },
+         {
+          "id": "Murungapakkam",
+          "title": "Murungapakkam"
+         },
+         {
+          "id": "Muthialpet",
+          "title": "Muthialpet"
+         },
+         {
+          "id": "Nallambal",
+          "title": "Nallambal"
+         },
+         {
+          "id": "Natesan Nagar",
+          "title": "Natesan Nagar"
+         },
+         {
+          "id": "Nellithope",
+          "title": "Nellithope"
+         },
+         {
+          "id": "Olandai Keerapalayam",
+          "title": "Olandai Keerapalayam"
+         },
+         {
+          "id": "Orleanpet",
+          "title": "Orleanpet"
+         },
+         {
+          "id": "Osudu",
+          "title": "Osudu"
+         },
+         {
+          "id": "Ousteri",
+          "title": "Ousteri"
+         },
+         {
+          "id": "Pillaiyarkuppam (Ariyankuppam)",
+          "title": "Pillaiyarkuppam (Ariyankuppam)"
+         },
+         {
+          "id": "Pillaiyarkuppam (Bahour)",
+          "title": "Pillaiyarkuppam (Bahour)"
+         },
+         {
+          "id": "Pondicherry University",
+          "title": "Pondicherry University"
+         },
+         {
+          "id": "Pudhu Nagar",
+          "title": "Pudhu Nagar"
+         },
+         {
+          "id": "Rainbow Nagar",
+          "title": "Rainbow Nagar"
+         },
+         {
+          "id": "Reddiarpalayam",
+          "title": "Reddiarpalayam"
+         },
+         {
+          "id": "Sanjay Gandhi Nagar",
+          "title": "Sanjay Gandhi Nagar"
+         },
+         {
+          "id": "Saram",
+          "title": "Saram"
+         },
+         {
+          "id": "Seedhankuppam",
+          "title": "Seedhankuppam"
+         },
+         {
+          "id": "Seliamedu",
+          "title": "Seliamedu"
+         },
+         {
+          "id": "Sita Nagar",
+          "title": "Sita Nagar"
+         },
+         {
+          "id": "Solai Nagar",
+          "title": "Solai Nagar"
+         },
+         {
+          "id": "Sri Aurobindo Ashram",
+          "title": "Sri Aurobindo Ashram"
+         },
+         {
+          "id": "Subbaiah Salai",
+          "title": "Subbaiah Salai"
+         },
+         {
+          "id": "Sultanpet",
+          "title": "Sultanpet"
+         },
+         {
+          "id": "Thavalakuppam",
+          "title": "Thavalakuppam"
+         },
+         {
+          "id": "Thengaithittu",
+          "title": "Thengaithittu"
+         },
+         {
+          "id": "Thondamanatham",
+          "title": "Thondamanatham"
+         },
+         {
+          "id": "Thirubuvanai",
+          "title": "Thirubuvanai"
+         },
+         {
+          "id": "Thirukanchi",
+          "title": "Thirukanchi"
+         },
+         {
+          "id": "Thiruthani",
+          "title": "Thiruthani"
+         },
+         {
+          "id": "Vaithikuppam",
+          "title": "Vaithikuppam"
+         },
+         {
+          "id": "Vadhanur",
+          "title": "Vadhanur"
+         },
+         {
+          "id": "Veerampattinam",
+          "title": "Veerampattinam"
+         },
+         {
+          "id": "Velrampet",
+          "title": "Velrampet"
+         },
+         {
+          "id": "Villianur",
+          "title": "Villianur"
+         },
+         {
+          "id": "White Town",
+          "title": "White Town"
+         },
+         {
+          "id": "Any",
+          "title": "Any"
+         }
+        ]
+       },
+       {
+        "type": "TextInput",
+        "name": "pin_code",
+        "label": "Pin code",
+        "input-type": "number",
+        "required": false,
+        "helper-text": "Only if your area is not in the list"
+       },
+       {
+        "type": "Footer",
+        "label": "Submit",
+        "on-click-action": {
+         "name": "complete",
+         "payload": {
+          "rent_budget": "${form.rent_budget}",
+          "tenant_name": "${form.tenant_name}",
+          "property_mode": "${form.property_mode}",
+          "property_type": "${form.property_type}",
+          "rent_type": "${form.rent_type}",
+          "bedrooms": "${form.bedrooms}",
+          "floor_no": "${form.floor_no}",
+          "state": "${form.state}",
+          "area": "${form.area}",
+          "pin_code": "${form.pin_code}"
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

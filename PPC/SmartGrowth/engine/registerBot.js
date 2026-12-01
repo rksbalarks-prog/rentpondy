@@ -40,8 +40,8 @@ const { SgSendLog, SgRegister, SgWaPay } = require('../models');
 const { blocks } = require('../guards');
 
 // ── Config (env-overridable; live flow ids from 30 Nov 2026) ─────────────────
-const OWNER_FLOW_ID  = String(process.env.SG_OWNER_FLOW_ID  || '1601821761747562');
-const TENANT_FLOW_ID = String(process.env.SG_TENANT_FLOW_ID || '1020096751154214');
+const OWNER_FLOW_ID  = String(process.env.SG_OWNER_FLOW_ID  || '2596274857523705');
+const TENANT_FLOW_ID = String(process.env.SG_TENANT_FLOW_ID || '1389976813045136');
 const OWNER_SCREEN   = String(process.env.SG_OWNER_SCREEN   || 'OWNER');
 const TENANT_SCREEN  = String(process.env.SG_TENANT_SCREEN  || 'TENANT');
 // 'published' (works for everyone) or 'draft' (opens only for Meta test numbers).
@@ -51,6 +51,9 @@ const STALE_MINUTES  = Number(process.env.SG_REGISTER_STALE_MIN) || 30;
 // Public base of the pay links: https://rentpondy.com/PPC/PPC -> the app's /PPC.
 const PAY_BASE       = String(process.env.WA_PAY_BASE || 'https://rentpondy.com/PPC/PPC').replace(/\/+$/, '');
 const PAY_BUTTON_ID  = 'rp_pay_now';
+
+const APP_URL  = String(process.env.RP_APP_URL || 'https://play.google.com/store/apps/details?id=com.apps.rentpondy');
+const SITE_URL = String(process.env.RP_SITE_URL || 'https://rentpondy.com').replace(/\/+$/, '');
 
 const OWNER_CTA  = 'List your property';
 const TENANT_CTA = 'Search a property';
@@ -69,13 +72,118 @@ async function activeSettings() {
 
 /** "Owner" / "Tenant" / "Pay now" out of a tapped button body (emoji and case tolerated). */
 function classify(body) {
-  const b = String(body || '').trim().toLowerCase();
-  if (!b || b.length > 24) return null;      // a long sentence is not a button tap
+  const full = String(body || '').trim().toLowerCase();
+  if (!full) return null;
+  // A tapped menu row comes back as "Title, Description" (SmartGrowth's format,
+  // seen 1 Dec 2026 — e.g. "Owner: missing details, Complete your property
+  // listing"; a line break is guarded too): the keyword is the part before the
+  // first comma / line break, so a menu tap is never mistaken for free text.
+  const first = full.split(/\r?\n|,/)[0].trim();
+  const b = first.length <= 24 ? first : full;
+  // Opt-out words (a short message): never answered with a menu — the number is blocked.
+  if ((b.length <= 20 && /^\W*(stop|unsubscribe|block|opt\s*out)\W*$/.test(b)) ||
+      /unsubscribe|(stop|don'?t|do not)\s+(sending|send|messag)/.test(b)) return 'stop';
+  // Anything longer than a button title is free text: the welcome menu (owner,
+  // 1 Dec 2026: "if they type anything then this would appear").
+  if (b.length > 24) return 'other';
   if (/(^|[^a-z])pay[\s_]*now([^a-z]|$)/.test(b)) return 'paynow';   // title "Pay now" or id "rp_pay_now"
   if (/(^|[^a-z])photos?([^a-z]|$)/.test(b)) return 'photos';          // "photos", "add photo", "upload photos"
+  // The "More" menu (owner, 1 Dec 2026). Checked BEFORE owner/tenant because
+  // "Owner: missing details" also contains "owner". Title or row id both match.
+  if (/missing|fill[\s_]*(owner|tenant)/.test(b)) return /tenant/.test(b) ? 'fill_tenant' : 'fill_owner';
+  if (/match/.test(b)) return 'matched';
+  if (/download|(^|[^a-z])app([^a-z]|$)|rp_app/.test(b)) return 'app';
+  if (/website|rp_web|^web$/.test(b)) return 'web';
+  if (/^\W*more\W*$|rp_more|more options/.test(b)) return 'more';
   if (/(^|[^a-z])owner([^a-z]|$)/.test(b))  return 'owner';
   if (/(^|[^a-z])tenant([^a-z]|$)/.test(b)) return 'tenant';
-  return null;
+  // A greeting on its own (owner, 1 Dec 2026): "hi", "hii", "hello", "hey", "hai",
+  // "vanakkam", "வணக்கம்", "good morning", "start", "menu" — answered with the
+  // Owner / Tenant buttons. Only a short message that STARTS with one of these.
+  if (/^(h+i+|h+a+i+|hello+|helo+|hlo+|hey+|hy|vanakk?am|வணக்கம்|good\s*(morning|afternoon|evening|night)|gm|start|menu)([^a-z]|$)/.test(b)) return 'greet';
+  return 'other';   // any other typed text -> the welcome menu, on a longer cooldown
+}
+// Free text gets the menu at most once per this many minutes (a burst of "ok" "ok" "thanks" = one menu).
+// Was 30: owner (1 Dec 2026) — someone who did not answer and wrote again got nothing.
+const OTHER_COOLDOWN_MIN = Number(process.env.SG_OTHER_COOLDOWN_MIN || 2);
+
+/**
+ * The welcome (owner, 1 Dec 2026: "owner, tenant, more option — that's it", with
+ * More options being a MENU itself). WhatsApp cannot put reply buttons and a list
+ * in ONE message, so the welcome is two messages sent back to back:
+ *   1. welcomePayload  — text + [Owner] [Tenant] reply buttons
+ *   2. moreMenuPayload — a list whose button "More options" opens the other choices
+ * A row tap comes back as its title ("Matched properties"…), read by classify().
+ * List limits: button ≤ 20, titles ≤ 24, descriptions ≤ 72, at most 10 rows.
+ */
+function welcomePayload(to) {
+  return {
+    messaging_product: 'whatsapp',
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'button',
+      body: { text: 'வணக்கம் 👋 Welcome to *Rent Pondy*!\n\nஉங்களுக்கு விரைவாக உதவ, நீங்கள் யார் என்பதை கீழே தேர்வு செய்யுங்கள் 👇\n\n🏠 *Owner* – உங்கள் வீட்டை வாடகைக்கு விட\n🔑 *Tenant* – வாடகைக்கு வீடு தேட' },
+      action: { buttons: [
+        { type: 'reply', reply: { id: 'rp_owner', title: 'Owner' } },
+        { type: 'reply', reply: { id: 'rp_tenant', title: 'Tenant' } },
+      ] },
+    },
+  };
+}
+// An explicit greeting ("hi") is ALWAYS answered (0 = no cooldown). Was 10: owner (1 Dec 2026) —
+// "if hi is sent and user not reply, again they send hi, the message not receiving".
+const GREET_COOLDOWN_MIN = Number(process.env.SG_GREET_COOLDOWN_MIN || 0);
+
+/** The "More options" menu: sent right after the welcome, and on "more" / a template's More. */
+function moreMenuPayload(to) {
+  const row = (id, title, description) => ({ id, title, description });
+  return {
+    messaging_product: 'whatsapp',
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'list',
+      body: { text: '➕ மற்ற விருப்பங்கள் — tap *More options* 👇' },
+      action: {
+        button: 'More options',
+        sections: [{
+          title: 'More options',
+          rows: [
+            row('rp_fill_owner', 'Owner: missing details', 'Complete your property listing'),
+            row('rp_fill_tenant', 'Tenant: missing details', 'Complete your rental request'),
+            row('rp_matched', 'Matched properties', 'Homes that match what you are looking for'),
+            row('rp_app', 'Download app', 'Get the Rent Pondy app'),
+            row('rp_web', 'Visit website', 'rentpondy.com'),
+          ],
+        }],
+      },
+    },
+  };
+}
+
+// The mandatory fields of the app's Edit Property / Edit Tenant pages, with
+// their labels — what "missing details" checks a record against.
+const OWNER_REQUIRED = [
+  ['propertyMode', 'Property mode'], ['propertyType', 'Property type'], ['rentType', 'Rent type'],
+  ['rentalAmount', 'Rent amount'], ['totalArea', 'Total area'], ['areaUnit', 'Area unit'],
+  ['bedrooms', 'Bedrooms'], ['floorNo', 'Floor'], ['postedBy', 'Posted by'], ['availableDate', 'Available from'],
+  ['state', 'State'], ['district', 'District'], ['city', 'City'], ['area', 'Area'], ['pinCode', 'Pin code'],
+];
+const TENANT_REQUIRED = [
+  ['propertyMode', 'Property mode'], ['propertyType', 'Property type'], ['rentType', 'Rent type'],
+  ['minPrice', 'Budget from'], ['maxPrice', 'Budget to'], ['bedrooms', 'Bedrooms'], ['floorNo', 'Floor'],
+  ['state', 'State'], ['area', 'Area'], ['pinCode', 'Pin code'],
+];
+function missingOf(rec, required) {
+  return required.filter(([k]) => {
+    const v = rec ? rec[k] : undefined;
+    if (v === undefined || v === null) return true;
+    if (k === 'rentalAmount') return !(Number(v) > 0) && !rec.callForRent;
+    if (k === 'totalArea') return !(Number(v) > 0);
+    const s = String(v).trim();
+    return s === '' || s === '-';
+  }).map(([, label]) => label);
 }
 
 /** TRUE if this body is a submitted Flow (JSON object) rather than typed text. */
@@ -87,11 +195,11 @@ function isFormBody(body) {
 }
 
 /** The interactive-flow message that opens a registration form. */
-function flowPayload(to, intent) {
+function flowPayload(to, intent, token, bodyText) {   // token/bodyText: optional, e.g. a 'fill missing details' form
   const owner = intent === 'owner';
   const params = {
     flow_message_version: '3',
-    flow_token: (owner ? 'owner-' : 'tenant-') + U.key10(to),
+    flow_token: token || ((owner ? 'owner-' : 'tenant-') + U.key10(to)),
     flow_id: owner ? OWNER_FLOW_ID : TENANT_FLOW_ID,
     flow_cta: owner ? OWNER_CTA : TENANT_CTA,
     flow_action: 'navigate',
@@ -104,12 +212,17 @@ function flowPayload(to, intent) {
     type: 'interactive',
     interactive: {
       type: 'flow',
-      body: { text: owner ? OWNER_BODY : TENANT_BODY },
+      body: { text: bodyText || (owner ? OWNER_BODY : TENANT_BODY) },
       footer: { text: 'rentpondy.com' },
       action: { name: 'flow', parameters: params },
     },
   };
 }
+
+// Button / link messages use EXACTLY the shape PM's WhatsappBot sends through the
+// same /api/send-raw-message every day (body + action only — no text header, no
+// footer): on 1 Dec 2026 SmartGrowth answered 2xx to our header+footer versions
+// yet nothing reached the phone.
 
 /** A text message with one "Pay now" reply button under it. */
 function payNowPayload(to, text) {
@@ -120,24 +233,23 @@ function payNowPayload(to, text) {
     interactive: {
       type: 'button',
       body: { text: String(text).slice(0, 1000) },
-      footer: { text: 'rentpondy.com' },
       action: { buttons: [{ type: 'reply', reply: { id: PAY_BUTTON_ID, title: 'Pay now' } }] },
     },
   };
 }
 
-/** A card with one link button (a plan's "Pay now", or "Upload photos"). */
-function planCardPayload(to, title, text, url, buttonText, footer) {
+/** A card with one link button (a plan's "Pay now", or "Upload photos"). The
+ *  title goes on the body's first line instead of a header. */
+function planCardPayload(to, title, text, url, buttonText) {
+  const body = String(text).startsWith('*') ? String(text) : '*' + String(title) + '*\n' + String(text);
   return {
     messaging_product: 'whatsapp',
     to,
     type: 'interactive',
     interactive: {
       type: 'cta_url',
-      header: { type: 'text', text: String(title).slice(0, 60) },
-      body: { text: String(text).slice(0, 1000) },
-      footer: { text: footer || 'Secure payment by PayU' },
-      action: { name: 'cta_url', parameters: { display_text: buttonText || 'Pay now', url } },
+      body: { text: body.slice(0, 1000) },
+      action: { name: 'cta_url', parameters: { display_text: String(buttonText || 'Pay now').slice(0, 20), url } },
     },
   };
 }
@@ -160,21 +272,93 @@ function intentOfForm(form, token) {
   return 'owner';
 }
 
-/** The tenant form's budget dropdown id -> [min, max] rupees ('' = open-ended). */
+/** The tenant form's budget dropdown id -> [minPrice, maxPrice], as values the
+ *  app's own Min/Max Price dropdowns hold ("1000"…"10000000", max also "Any"). */
 function budgetRange(form) {
   const id = String(form.rent_budget || '').trim();
   const map = {
-    below_5000: ['0', '5000'], '5000_10000': ['5000', '10000'], '10000_15000': ['10000', '15000'],
+    below_5000: ['1000', '5000'], '5000_10000': ['5000', '10000'], '10000_15000': ['10000', '15000'],
     '15000_20000': ['15000', '20000'], '20000_30000': ['20000', '30000'],
-    '30000_50000': ['30000', '50000'], above_50000: ['50000', ''],
+    '30000_50000': ['30000', '50000'], above_50000: ['50000', 'Any'],
   };
   if (map[id]) return map[id];
   const n = Number(String(form.budget || '').replace(/[^\d.]/g, ''));   // the older single-number form
-  return n ? ['0', String(n)] : ['', ''];
+  return n ? ['1000', String(n)] : ['', ''];
 }
 
 const rupees = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 const anyOr = (v) => (/^any/i.test(String(v || '').trim()) ? '' : String(v || '').trim());
+
+// The app's Pondicherry area -> pincode map (Rent_Pondy Admin AddProperty /
+// AddBuyerAssistance PONDY_AREA_PINCODE_MAP, 77 areas): the form's area picks the
+// pin code, so nobody has to type one unless their area is not in the list.
+const PY_AREA_PIN = require('./pyAreaPincode.json');
+function pinFor(area, typed) {
+  const a = String(area || '').trim();
+  if (PY_AREA_PIN[a]) return PY_AREA_PIN[a];
+  const d = String(typed || '').replace(/\D+/g, '');
+  return /^\d{6}$/.test(d) ? d : '';
+}
+
+// Answers from the earlier form versions, in the app's own values.
+const OLD_RENT_TYPE = { rent: 'Monthly', lease: 'Lease' };
+const OLD_FURNISHED = { furnished: 'Fully Furnished', 'semi-furnished': 'Semi Furnished', unfurnished: 'Un Furnished' };
+function appBedrooms(v) {                       // "2 BHK" -> "2", "1 RK" -> "1"
+  const s = String(v || '').trim();
+  const m = s.match(/^(\d+)\+?\s*(bhk|rk)?$/i);
+  return m ? m[1] : s;
+}
+
+/** Owner form answers -> AddModel fields, ONLY the ones actually filled in
+ *  (a new listing adds defaults on top; a "missing details" form writes just these). */
+function ownerProvided(form) {
+  const g = (k) => { const v = form[k]; return (v === undefined || v === null) ? '' : String(v).trim(); };
+  const num = (k) => Number(String(form[k] === undefined || form[k] === null ? '' : form[k]).replace(/[^\d.]/g, '')) || 0;
+  const out = {};
+  const put = (k, v) => { if (v !== '' && v !== undefined && v !== null) out[k] = v; };
+  put('propertyMode', g('property_mode'));
+  put('propertyType', g('property_type'));
+  put('postedBy', g('posted_by'));
+  put('rentType', OLD_RENT_TYPE[g('rent_type').toLowerCase()] || g('rent_type'));
+  if (num('rental_amount') > 0) out.rentalAmount = num('rental_amount');
+  if (num('total_area') > 0) out.totalArea = num('total_area');
+  put('areaUnit', g('area_unit'));
+  put('bedrooms', appBedrooms(g('bedrooms')));
+  put('floorNo', g('floor_no'));
+  put('availableDate', g('available_date'));
+  put('state', g('state'));
+  put('district', g('district'));
+  if (g('city') && g('city') !== 'Other') out.city = g('city');
+  const area = g('area') === 'Other' ? '' : g('area');
+  put('area', area);
+  put('pinCode', pinFor(area, form.pin_code));
+  const fu = g('furnished') || g('furnishing');
+  put('furnished', OLD_FURNISHED[fu.toLowerCase()] || fu);
+  put('ownerName', g('owner_name'));
+  return out;
+}
+
+/** Tenant form answers -> BuyerAssistance fields, only the ones filled in
+ *  ("Any" is not an app value, so it is left out). */
+function tenantProvided(form) {
+  const g = (k) => { const v = form[k]; return (v === undefined || v === null) ? '' : String(v).trim(); };
+  const out = {};
+  const put = (k, v) => { if (v !== '' && v !== undefined && v !== null) out[k] = v; };
+  put('tenantName', g('tenant_name'));
+  put('propertyMode', g('property_mode'));
+  put('propertyType', anyOr(g('property_type')));
+  put('rentType', OLD_RENT_TYPE[g('rent_type').toLowerCase()] || g('rent_type'));
+  put('bedrooms', appBedrooms(anyOr(g('bedrooms') || g('looking_for'))));
+  put('floorNo', g('floor_no'));
+  put('state', g('state'));
+  const area = anyOr(g('area') || g('preferred_area'));       // v2 'area', v1 'preferred_area'
+  put('area', area);
+  put('pinCode', pinFor(area, form.pin_code));
+  const [minPrice, maxPrice] = budgetRange(form);
+  put('minPrice', minPrice);
+  put('maxPrice', maxPrice);
+  return out;
+}
 
 class RegisterBot {
   constructor() { this.log = []; this.sent = 0; }
@@ -201,9 +385,17 @@ class RegisterBot {
     if (await blocks.isBlocked(num)) { this.say('  skip ' + num + ' (blocked)'); await this.mark(eventKey, 'blocked', 'number asked us to stop'); return false; }
     payload.to = num;
     const r = await sg.request('POST', '/api/send-raw-message', payload, 60, s);
-    const ok = sg.ok(r);
-    await this.mark(eventKey, ok ? 'sent' : 'failed', ok ? '' : ('HTTP ' + r.code + ' ' + String(r.body || r.error).slice(0, 160)));
-    this.say('  ' + (ok ? 'sent' : 'FAILED') + ' -> ' + num + (ok ? '' : ' ' + String(r.body || r.error).slice(0, 120)));
+    // HTTP 2xx is NOT enough: SmartGrowth can answer 200 with Meta's refusal in
+    // the body. A send counts only without an error in the body, and the body
+    // itself (wamid or Meta's reason) is kept on the send-log row.
+    const d = (r.data && typeof r.data === 'object') ? r.data : null;
+    const bodyErr = !!(d && (d.error || d.errors || d.success === false ||
+      (typeof d.message === 'string' && /error|invalid|fail|not allowed|parameter/i.test(d.message))));
+    const ok = sg.ok(r) && !bodyErr;
+    const kind = (payload.interactive && payload.interactive.type) || payload.type;
+    const said = String(r.body || r.error || '').replace(/\s+/g, ' ').slice(0, 400);
+    await this.mark(eventKey, ok ? 'sent' : 'failed', '[' + kind + '] HTTP ' + r.code + ' ' + said);
+    this.say('  ' + (ok ? 'sent' : 'FAILED') + ' [' + kind + '] -> ' + num + (ok ? '' : ' ' + said.slice(0, 160)));
     if (ok) this.sent++;
     return ok;
   }
@@ -233,6 +425,8 @@ class RegisterBot {
       let last = null;
       for (let i = msgs.length - 1; i >= 0; i--) {
         const m = msgs[i];
+        // A reaction or sticker is not something typed — never answered with the menu.
+        if (m && /^(reaction|sticker)$/i.test(String(m.type || ''))) continue;
         if (m && U.digits(m.from) === phone && m.wamid && m.body) { last = m; break; }
       }
       if (!last) continue;
@@ -249,12 +443,142 @@ class RegisterBot {
       try {
         if (intent === 'paynow') await this.sendPlans(s, phone, eventKey);
         else if (intent === 'photos') await this.sendPhotoLink(s, phone, eventKey);
+        else if (intent === 'greet') await this.sendWelcome(s, phone, eventKey, GREET_COOLDOWN_MIN, true);
+        else if (intent === 'other') await this.sendWelcome(s, phone, eventKey, OTHER_COOLDOWN_MIN, false);
+        else if (intent === 'stop') await this.doStop(s, phone, eventKey);
+        else if (intent === 'more') await this.sendRaw(s, phone, moreMenuPayload(phone), eventKey);
+        else if (intent === 'fill_owner') await this.sendFillOwner(s, phone, eventKey);
+        else if (intent === 'fill_tenant') await this.sendFillTenant(s, phone, eventKey);
+        else if (intent === 'matched') await this.sendMatched(s, phone, eventKey);
+        else if (intent === 'app') await this.sendRaw(s, phone, planCardPayload(phone, '📲 Rent Pondy app',
+          '*📲 Rent Pondy app*\nSearch homes, list your property and get owner contacts — all in the app.', APP_URL, 'Download app'), eventKey);
+        else if (intent === 'web') await this.sendRaw(s, phone, planCardPayload(phone, '🌐 rentpondy.com',
+          '*🌐 rentpondy.com*\nBrowse every rental home in Pondicherry on our website.', SITE_URL, 'Visit website'), eventKey);
         else await this.sendRaw(s, phone, flowPayload(phone, intent), eventKey);
       } catch (e) {
         this.say('  answer failed: ' + e.message);
         await this.mark(eventKey, 'failed', e.message);
       }
     }
+  }
+
+  /** A plain text reply. */
+  text(phone, body) { return { messaging_product: 'whatsapp', to: phone, type: 'text', text: { body } }; }
+
+  /** "Owner: missing details" -> the owner form again; the answers UPDATE their
+   *  latest WhatsApp listing (flow_token ownerfix-<rentId>) instead of adding one. */
+  async sendFillOwner(s, phone, eventKey) {
+    const AddModel = require('../../AddModel');
+    const listing = await AddModel.findOne({ phoneNumber: U.key10(phone), isDeleted: { $ne: true } })
+      .sort({ createdAt: -1 }).lean();
+    if (!listing) {
+      await this.sendRaw(s, phone, flowPayload(phone, 'owner', null,
+        'You have no property listed with us yet. 🏠 Tap below to list it — fill what you can.'), eventKey);
+      return;
+    }
+    const miss = missingOf(listing, OWNER_REQUIRED);
+    if (!miss.length) {
+      await this.sendRaw(s, phone, this.text(phone, '✅ Your property (ID: ' + listing.rentId + ') has all the required details. Type *photos* to add photos. — Rent Pondy'), eventKey);
+      return;
+    }
+    await this.sendRaw(s, phone, flowPayload(phone, 'owner', 'ownerfix-' + listing.rentId,
+      '📝 Your property (ID: ' + listing.rentId + ') is missing:\n• ' + miss.join('\n• ') +
+      '\n\nTap below and fill just these — the rest stays as it is.'), eventKey);
+  }
+
+  /** "Tenant: missing details" -> the tenant form; answers UPDATE their latest request. */
+  async sendFillTenant(s, phone, eventKey) {
+    const BuyerAssistance = require('../../BuyerAssistance/BuyerAssistanceModel');
+    const req = await BuyerAssistance.findOne({ phoneNumber: U.key10(phone), isDeleted: { $ne: true } })
+      .sort({ createdAt: -1 }).lean();
+    if (!req) {
+      await this.sendRaw(s, phone, flowPayload(phone, 'tenant', null,
+        'You have no rental request with us yet. 🔑 Tap below and tell us what you are looking for.'), eventKey);
+      return;
+    }
+    const miss = missingOf(req, TENANT_REQUIRED);
+    if (!miss.length) {
+      await this.sendRaw(s, phone, this.text(phone, '✅ Your rental request (ID: ' + req.Ra_Id + ') has all the required details. Tap *More* → *Matched properties* to see homes. — Rent Pondy'), eventKey);
+      return;
+    }
+    await this.sendRaw(s, phone, flowPayload(phone, 'tenant', 'tenantfix-' + req.Ra_Id,
+      '📝 Your rental request (ID: ' + req.Ra_Id + ') is missing:\n• ' + miss.join('\n• ') +
+      '\n\nTap below and fill just these — the rest stays as it is.'), eventKey);
+  }
+
+  /** "Matched properties" -> up to 5 LIVE listings that fit their latest request. */
+  async sendMatched(s, phone, eventKey) {
+    const BuyerAssistance = require('../../BuyerAssistance/BuyerAssistanceModel');
+    const AddModel = require('../../AddModel');
+    const req = await BuyerAssistance.findOne({ phoneNumber: U.key10(phone), isDeleted: { $ne: true } })
+      .sort({ createdAt: -1 }).lean();
+    if (!req) {
+      await this.sendRaw(s, phone, flowPayload(phone, 'tenant', null,
+        'To show you matching homes, first tell us what you are looking for 🔑 — tap below.'), eventKey);
+      return;
+    }
+    const q = { status: 'active', isDeleted: { $ne: true } };
+    if (req.propertyMode) q.propertyMode = req.propertyMode;
+    if (req.propertyType) q.propertyType = req.propertyType;
+    const min = Number(req.minPrice) || 0;
+    const max = Number(req.maxPrice) || 0;          // "Any" -> 0 -> no upper limit
+    if (min || max) {
+      const range = {}; if (min) range.$gte = min; if (max) range.$lte = max;
+      q.$or = [{ rentalAmount: range }, { callForRent: true }];
+    }
+    const pick = (extra) => AddModel.find({ ...q, ...extra }).sort({ createdAt: -1 }).limit(5)
+      .select('rentId propertyType bedrooms rentalAmount callForRent area city').lean();
+    let rows = req.area ? await pick({ area: req.area }) : [];
+    let near = false;
+    if (!rows.length) { rows = await pick({}); near = !!req.area; }
+
+    if (!rows.length) {
+      await this.sendRaw(s, phone, this.text(phone, '🔍 No live homes match your request (ID: ' + req.Ra_Id +
+        ') right now. We will let you know as soon as one is listed. — Rent Pondy'), eventKey);
+      return;
+    }
+    const line = (p, i) => {
+      const bhk = /^\d+$/.test(String(p.bedrooms || '')) ? p.bedrooms + ' BHK ' : '';
+      const rent = p.callForRent || !(Number(p.rentalAmount) > 0) ? 'Call for rent' : rupees(p.rentalAmount) + '/month';
+      const where = [p.area, p.city].filter((x) => x && x !== '-').join(', ');
+      return (i + 1) + '. *' + bhk + (p.propertyType || 'Home') + '* — ' + rent + (where ? '\n📍 ' + where : '') +
+        '\n' + SITE_URL + '/property/' + p.rentId;
+    };
+    await this.sendRaw(s, phone, this.text(phone,
+      '🔍 Homes matching your request (ID: ' + req.Ra_Id + ')' + (near ? ' — none in ' + req.area + ' yet, so here are the closest:' : ':') +
+      '\n\n' + rows.map(line).join('\n\n') + '\n\nType *more* for more options. — Rent Pondy'), eventKey);
+  }
+
+  /** "Hi" / any text -> the Owner / Tenant / More buttons. cooldownMin 0 = always
+   *  answer (explicit greetings); free text waits OTHER_COOLDOWN_MIN between menus. */
+  async sendWelcome(s, phone, eventKey, cooldownMin, explicit) {
+    // A greeting from a number that opted out means they want us back.
+    if (explicit && await blocks.isBlocked(phone)) { await blocks.unblock(phone); this.say('  ' + phone + ' unblocked (said hi)'); }
+    const wait = Number(cooldownMin) || 0;
+    if (wait > 0) {
+      const recent = await SgSendLog.exists({
+        phone: U.key91(phone), kind: 'register', refId: 'greet', status: 'sent',
+        createdAt: { $gte: new Date(Date.now() - wait * 60000) },
+      });
+      if (recent) { await this.mark(eventKey, 'skipped', 'welcome already sent within ' + wait + ' min'); this.say('  (menu sent < ' + wait + ' min ago to ' + phone + ', skipped)'); return; }
+    }
+    // refId 'greet' marks a welcome that went out — what the cooldown above counts.
+    // (detail keeps SmartGrowth's reply, written by sendRaw.)
+    try { await SgSendLog.updateOne({ eventKey }, { $set: { refId: 'greet' } }); } catch (_) {}
+    // Two messages, back to back: [Owner] [Tenant] buttons, then the More options menu.
+    if (await this.sendRaw(s, phone, welcomePayload(phone), eventKey)) {
+      const moreKey = eventKey + ':more';
+      if (await this.claim(moreKey, phone, 'more options menu')) await this.sendRaw(s, phone, moreMenuPayload(phone), moreKey);
+    }
+  }
+
+  /** "stop" / "unsubscribe" / "block": confirm once, then block the number for
+   *  every SmartGrowth sender (sg_blocks). Saying "hi" later unblocks it. */
+  async doStop(s, phone, eventKey) {
+    await this.sendRaw(s, phone, this.text(phone,
+      'சரி 🙏 இனி உங்களுக்கு Rent Pondy messages அனுப்ப மாட்டோம்.\n\nமீண்டும் வேண்டுமென்றால் *hi* என்று அனுப்புங்கள். — Rent Pondy'), eventKey);
+    await blocks.block(phone, 'whatsapp', 'typed stop (register bot)', 'WhatsApp');
+    this.say('  ' + phone + ' blocked (asked to stop)');
   }
 
   /** "photos" -> the upload link for the person's latest listing (made on first ask). */
@@ -370,7 +694,16 @@ class RegisterBot {
       const eventKey = 'reg:sub:' + wamid;
       if (!(await this.claim(eventKey, phone, 'form submission'))) continue;
 
-      const intent = intentOfForm(form, f.flowToken || f.flow_token || form.flow_token);
+      const token = String(f.flowToken || f.flow_token || form.flow_token || '');
+      const intent = intentOfForm(form, token);
+
+      // A "missing details" form (More menu) UPDATES the record it was sent for.
+      const fix = token.match(/^(owner|tenant)fix-(\d+)$/);
+      if (fix) {
+        try { await this.applyFix(s, phone, form, fix[1], Number(fix[2]), wamid, eventKey); }
+        catch (e) { this.say('  update failed: ' + e.message); await this.mark(eventKey, 'failed', e.message); }
+        continue;
+      }
 
       let rentId = null, raId = null, err = '';
       try {
@@ -416,36 +749,27 @@ class RegisterBot {
   /**
    * Owner form -> a property in the PreApproved queue.
    * PreApproved = AddModel.find({ status: 'complete' }) where all 15 required
-   * fields are non-empty (see /properties/pre-approved-all-rent). Blanks are
-   * filled with a placeholder so a partial form still lands in PreApproved
-   * rather than dropping to Pending. rentId follows the app: max + 1, from 1001.
-   * Photos arrive as Meta media ids (no URL) — handled separately later.
+   * fields are non-empty (see /properties/pre-approved-all-rent). Every field
+   * Add/Edit Property marks mandatory is asked (owner form v3, the app's own
+   * dropdown values). Left blank: a sensible default where one exists (state/
+   * district Puducherry, city Pondicherry, posted by Owner, Sq.ft, Immediately);
+   * otherwise '-' so the listing still reaches PreApproved and staff complete
+   * it there — the same placeholder approach as the app's marketing form.
+   * rentId follows the app: max + 1, from 1001.
    */
   async createOwnerListing(form, phone) {
     const AddModel = require('../../AddModel');
-    const g = (k) => { const v = form[k]; return (v === undefined || v === null) ? '' : String(v).trim(); };
     const latest = await AddModel.findOne().sort({ rentId: -1 }).select('rentId').lean();
     const nextRentId = (latest && Number(latest.rentId)) ? Number(latest.rentId) + 1 : 1001;
-    const amount = Number(String(form.rental_amount || '').replace(/[^\d.]/g, '')) || 0;
     const doc = {
+      propertyMode: '-', propertyType: '-', postedBy: 'Owner', rentType: '-', rentalAmount: 0,
+      totalArea: 0, areaUnit: 'Sq.ft', bedrooms: '-', floorNo: '-', availableDate: 'Immediately',
+      state: 'Puducherry', district: 'Puducherry', city: 'Pondicherry', area: '-', pinCode: '', ownerName: '',
+      ...ownerProvided(form),
       rentId: nextRentId,
       phoneNumber: U.key10(phone),
       countryCode: '+91',
-      propertyMode: g('property_mode') || '-',
-      propertyType: g('property_type') || '-',
-      postedBy: 'Owner',
-      rentType: g('rent_type') || '-',
-      rentalAmount: amount,
-      floorNo: '-',
-      bedrooms: g('bedrooms') || '-',
-      state: 'Puducherry',
-      city: g('city') || '-',
-      area: g('area') || '-',
-      totalArea: 0,
-      areaUnit: 'sqft',
-      availableDate: 'Immediate',
-      ownerName: g('owner_name') || '',
-      status: 'complete',   // -> PreApproved queue
+      status: 'complete',          // -> PreApproved queue
       createdBy: 'WhatsApp Reg',   // admin lists show this as CreatedBy
       base: 'PY',
       views: 0,
@@ -461,28 +785,57 @@ class RegisterBot {
    */
   async createTenantRequirement(form, phone) {
     const BuyerAssistance = require('../../BuyerAssistance/BuyerAssistanceModel');
-    const g = (k) => { const v = form[k]; return (v === undefined || v === null) ? '' : String(v).trim(); };
     const last = await BuyerAssistance.findOne({}, { Ra_Id: 1 }).sort({ Ra_Id: -1 }).lean();
     const raId = (last && Number(last.Ra_Id)) ? Number(last.Ra_Id) + 1 : 100;
-    const [minPrice, maxPrice] = budgetRange(form);
     const doc = {
+      city: 'Pondicherry', state: 'Puducherry', area: '', pinCode: '', minPrice: '', maxPrice: '',
+      rentType: '', bedrooms: '', floorNo: '', propertyMode: '', propertyType: '', tenantName: '',
+      ...tenantProvided(form),
       Ra_Id: raId,
       raName: 'Tenant',
-      tenantName: g('tenant_name'),
       phoneNumber: U.key10(phone),
-      city: 'Puducherry',
-      state: 'Puducherry',
-      area: anyOr(g('preferred_area')),
-      minPrice, maxPrice,
-      bedrooms: anyOr(g('looking_for')),
-      propertyMode: g('property_mode'),
-      propertyType: anyOr(g('property_type')),
       ra_postBy: 'User',
       addedBy: 'WhatsApp Reg',
       base: 'PY',
     };
     await BuyerAssistance.create(doc);
     return raId;
+  }
+
+  /**
+   * A "missing details" form came back (token ownerfix-<rentId> / tenantfix-<Ra_Id>):
+   * write ONLY the fields the person filled onto THEIR record — never a record
+   * of another number — and say what is still missing.
+   */
+  async applyFix(s, phone, form, kind, id, wamid, eventKey) {
+    const owner = kind === 'owner';
+    const Model = owner ? require('../../AddModel') : require('../../BuyerAssistance/BuyerAssistanceModel');
+    const key = owner ? { rentId: id } : { Ra_Id: id };
+    const rec = await Model.findOne(key).lean();
+    const what = owner ? 'property (ID: ' + id + ')' : 'rental request (ID: ' + id + ')';
+    if (!rec || U.key10(rec.phoneNumber) !== U.key10(phone)) {
+      await this.sendRaw(s, phone, this.text(phone, 'We could not find that ' + (owner ? 'property' : 'request') + ' on your number. Type *more* for options. — Rent Pondy'), eventKey);
+      return;
+    }
+    const set = owner ? ownerProvided(form) : tenantProvided(form);
+    delete set.phoneNumber;
+    if (Object.keys(set).length) await Model.updateOne(key, { $set: set });
+    const after = await Model.findOne(key).lean();
+    const miss = missingOf(after, owner ? OWNER_REQUIRED : TENANT_REQUIRED);
+    try {
+      await SgRegister.create({
+        phone: U.key91(phone), intent: kind, wamid, form, status: 'updated',
+        rentId: owner ? String(id) : '', raId: owner ? null : id,
+        note: 'filled: ' + Object.keys(set).join(', '),
+      });
+    } catch (e) { this.say('  save failed: ' + e.message); }
+    const n = Object.keys(set).length;
+    const body = '✅ Updated your ' + what + ' — ' + n + ' detail' + (n === 1 ? '' : 's') + ' saved.' +
+      (miss.length ? '\n\nStill missing: ' + miss.join(', ') + '.\nTap *More* → *' + (owner ? 'Owner' : 'Tenant') + ': missing details* any time.'
+                   : '\n\nAll the required details are complete. 🎉') +
+      (owner ? '\n\nType *photos* to add photos.' : '\n\nType *more* → *Matched properties* to see homes.') + ' — Rent Pondy';
+    await this.sendRaw(s, phone, this.text(phone, body), eventKey);
+    this.say('fix form from ' + phone + ' -> ' + what + ' updated (' + n + ' fields), still missing ' + miss.length);
   }
 
   // 3) Payments started from a WhatsApp pay link -> admin lists + a confirmation.
@@ -544,4 +897,28 @@ class RegisterBot {
   }
 }
 
-module.exports = { RegisterBot, classify, isFormBody, flowPayload, intentOfForm, budgetRange };
+/**
+ * The owner pressed "Finished" on the photo page (routes/waPhotos.js): tell them
+ * on WhatsApp how many photos the listing now has — with the "Pay now" button
+ * when the listing is not live yet, so the chat carries on to the next step.
+ * Claimed per link + photo count, so a double tap sends one message.
+ */
+async function notifyPhotosDone(phone, rentId, count, ref) {
+  const bot = new RegisterBot();
+  const s = await activeSettings();
+  if (!s.apiToken) return false;
+  const key = 'reg:photosdone:' + ref + ':' + count;
+  if (!(await bot.claim(key, phone, 'photos finished (' + count + ')'))) return true;   // already told
+  const AddModel = require('../../AddModel');
+  const listing = await AddModel.findOne({ rentId: Number(rentId) }).select('status').lean();
+  const live = !!(listing && listing.status === 'active');
+  const head = count > 0
+    ? '✅ ' + count + ' photo' + (count === 1 ? '' : 's') + ' added to your property (ID: ' + rentId + ').'
+    : 'No photos added yet for your property (ID: ' + rentId + '). Type *photos* any time to add them.';
+  const payload = live
+    ? { messaging_product: 'whatsapp', to: phone, type: 'text', text: { body: head + '\n\nYour property is live on Rent Pondy. — Rent Pondy' } }
+    : payNowPayload(phone, head + '\n\nTo make it live for tenants, choose a plan — tap *Pay now* 👇');
+  return bot.sendRaw(s, phone, payload, key);
+}
+
+module.exports = { RegisterBot, classify, isFormBody, flowPayload, intentOfForm, budgetRange, notifyPhotosDone };
