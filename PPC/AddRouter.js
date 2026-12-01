@@ -2692,7 +2692,7 @@ router.get('/fetch-alls-datas-all', async (req, res) => {
   paymentInfo: matchedPayment || null,
   otpStatus,
   isVerifiedUser,
-  createdBy: (otpStatus === 'not verified' && !isVerifiedUser) ? 'Admin' : 'User', // ✅ This line added
+  createdBy: /^whatsapp/i.test(String(property.createdBy || '')) ? 'WhatsApp Reg' : ((otpStatus === 'not verified' && !isVerifiedUser) ? 'Admin' : 'User'), // WhatsApp-registered rows keep their own label
 };
 
     });
@@ -3286,7 +3286,7 @@ router.get('/fetch-active-users-datas-all-rent', async (req, res) => {
       const phone = property.phoneNumber;
       const otpStatus = userStatusMap.get(phone) || 'not verified';
       const isVerifiedUser = verifiedPhones.has(phone);
-      const createdBy = !isVerifiedUser && otpStatus === 'not verified' ? 'Admin' : 'User';
+      const createdBy = /^whatsapp/i.test(String(property.createdBy || '')) ? 'WhatsApp Reg' : (!isVerifiedUser && otpStatus === 'not verified' ? 'Admin' : 'User');
 
       return {
         ...property._doc,
@@ -3374,7 +3374,7 @@ router.get('/properties/pre-approved-all-rent', async (req, res) => {
 
       const otpStatus = userStatusMap.get(phone) || 'not verified';
       const isVerifiedUser = verifiedPhones.has(phone);
-      const createdBy = !isVerifiedUser && otpStatus === 'not verified' ? 'Admin' : 'User';
+      const createdBy = /^whatsapp/i.test(String(property.createdBy || '')) ? 'WhatsApp Reg' : (!isVerifiedUser && otpStatus === 'not verified' ? 'Admin' : 'User');
 
       let selectedPlan = null;
       for (const plan of allPlans) {

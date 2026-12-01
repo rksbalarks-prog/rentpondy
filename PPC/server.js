@@ -902,4 +902,6 @@ app.listen(PORT, () => {
   autoExpire.start();
   // SmartGrowth Autobot / action-message scheduler. Asleep unless SMARTGROWTH_RUNNER=1.
   smartGrowth.scheduler.start();
+  // WhatsApp Owner/Tenant registration responder. Asleep unless SG_REGISTER_BOT=1.
+  smartGrowth.scheduler.startRegister();
 });

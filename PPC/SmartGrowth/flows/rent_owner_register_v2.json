@@ -1,0 +1,367 @@
+{
+ "version": "7.3",
+ "screens": [
+  {
+   "id": "OWNER",
+   "title": "List your property",
+   "terminal": true,
+   "success": true,
+   "data": {},
+   "layout": {
+    "type": "SingleColumnLayout",
+    "children": [
+     {
+      "type": "TextHeading",
+      "text": "List your property on Rent Pondy"
+     },
+     {
+      "type": "TextBody",
+      "text": "Fill what you can — nothing is compulsory. After you submit, we will send you a link to add photos of your property."
+     },
+     {
+      "type": "Form",
+      "name": "owner",
+      "children": [
+       {
+        "type": "Dropdown",
+        "name": "property_mode",
+        "label": "Property for",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Residential",
+          "title": "Residential"
+         },
+         {
+          "id": "Commercial",
+          "title": "Commercial"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "property_type",
+        "label": "Property type",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Apartment",
+          "title": "Apartment"
+         },
+         {
+          "id": "House",
+          "title": "House"
+         },
+         {
+          "id": "Villa",
+          "title": "Villa"
+         },
+         {
+          "id": "Farm House",
+          "title": "Farm House"
+         },
+         {
+          "id": "Plot",
+          "title": "Plot"
+         },
+         {
+          "id": "Land",
+          "title": "Land"
+         },
+         {
+          "id": "Hotel",
+          "title": "Hotel"
+         },
+         {
+          "id": "Resorts",
+          "title": "Resorts"
+         },
+         {
+          "id": "Commercial Building",
+          "title": "Commercial Building"
+         },
+         {
+          "id": "Guest House",
+          "title": "Guest House"
+         },
+         {
+          "id": "Godown",
+          "title": "Godown"
+         },
+         {
+          "id": "Industrial Building",
+          "title": "Industrial Building"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "bedrooms",
+        "label": "BHK",
+        "required": false,
+        "data-source": [
+         {
+          "id": "1 RK",
+          "title": "1 RK"
+         },
+         {
+          "id": "1 BHK",
+          "title": "1 BHK"
+         },
+         {
+          "id": "2 BHK",
+          "title": "2 BHK"
+         },
+         {
+          "id": "3 BHK",
+          "title": "3 BHK"
+         },
+         {
+          "id": "4 BHK",
+          "title": "4 BHK"
+         },
+         {
+          "id": "4+ BHK",
+          "title": "4+ BHK"
+         },
+         {
+          "id": "Not applicable",
+          "title": "Not applicable"
+         }
+        ]
+       },
+       {
+        "type": "RadioButtonsGroup",
+        "name": "rent_type",
+        "label": "Rent or Lease",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Rent",
+          "title": "Rent"
+         },
+         {
+          "id": "Lease",
+          "title": "Lease"
+         }
+        ]
+       },
+       {
+        "type": "TextInput",
+        "name": "rental_amount",
+        "label": "Monthly rent (Rs)",
+        "input-type": "number",
+        "required": false
+       },
+       {
+        "type": "Dropdown",
+        "name": "furnishing",
+        "label": "Furnishing",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Furnished",
+          "title": "Furnished"
+         },
+         {
+          "id": "Semi-furnished",
+          "title": "Semi-furnished"
+         },
+         {
+          "id": "Unfurnished",
+          "title": "Unfurnished"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "area",
+        "label": "Area / Locality",
+        "required": false,
+        "data-source": [
+         {
+          "id": "White Town",
+          "title": "White Town"
+         },
+         {
+          "id": "Lawspet",
+          "title": "Lawspet"
+         },
+         {
+          "id": "Muthialpet",
+          "title": "Muthialpet"
+         },
+         {
+          "id": "Ariyankuppam",
+          "title": "Ariyankuppam"
+         },
+         {
+          "id": "Mudaliarpet",
+          "title": "Mudaliarpet"
+         },
+         {
+          "id": "Reddiarpalayam",
+          "title": "Reddiarpalayam"
+         },
+         {
+          "id": "Nellithope",
+          "title": "Nellithope"
+         },
+         {
+          "id": "Thengaithittu",
+          "title": "Thengaithittu"
+         },
+         {
+          "id": "Rainbow Nagar",
+          "title": "Rainbow Nagar"
+         },
+         {
+          "id": "Kadirkamam",
+          "title": "Kadirkamam"
+         },
+         {
+          "id": "Mettupalayam",
+          "title": "Mettupalayam"
+         },
+         {
+          "id": "Krishna Nagar",
+          "title": "Krishna Nagar"
+         },
+         {
+          "id": "Saram",
+          "title": "Saram"
+         },
+         {
+          "id": "Mission Street",
+          "title": "Mission Street"
+         },
+         {
+          "id": "Vazhuthavur Road",
+          "title": "Vazhuthavur Road"
+         },
+         {
+          "id": "Anna Nagar",
+          "title": "Anna Nagar"
+         },
+         {
+          "id": "Villianur",
+          "title": "Villianur"
+         },
+         {
+          "id": "Moolakulam",
+          "title": "Moolakulam"
+         },
+         {
+          "id": "Mullai Nagar",
+          "title": "Mullai Nagar"
+         },
+         {
+          "id": "Thavalakuppam",
+          "title": "Thavalakuppam"
+         },
+         {
+          "id": "Jipmer Campus",
+          "title": "Jipmer Campus"
+         },
+         {
+          "id": "Natesan Nagar",
+          "title": "Natesan Nagar"
+         },
+         {
+          "id": "Ashok Nagar",
+          "title": "Ashok Nagar"
+         },
+         {
+          "id": "Koodapakkam",
+          "title": "Koodapakkam"
+         },
+         {
+          "id": "Veerampattinam",
+          "title": "Veerampattinam"
+         },
+         {
+          "id": "Kottakuppam",
+          "title": "Kottakuppam"
+         },
+         {
+          "id": "Ezhil Nagar",
+          "title": "Ezhil Nagar"
+         },
+         {
+          "id": "Other",
+          "title": "Other area"
+         }
+        ]
+       },
+       {
+        "type": "Dropdown",
+        "name": "city",
+        "label": "City",
+        "required": false,
+        "data-source": [
+         {
+          "id": "Puducherry",
+          "title": "Puducherry"
+         },
+         {
+          "id": "Villianur",
+          "title": "Villianur"
+         },
+         {
+          "id": "Ozhukarai",
+          "title": "Ozhukarai"
+         },
+         {
+          "id": "Ariyankuppam",
+          "title": "Ariyankuppam"
+         },
+         {
+          "id": "Bahour",
+          "title": "Bahour"
+         },
+         {
+          "id": "Karaikal",
+          "title": "Karaikal"
+         },
+         {
+          "id": "Chennai",
+          "title": "Chennai"
+         },
+         {
+          "id": "Other",
+          "title": "Other"
+         }
+        ]
+       },
+       {
+        "type": "TextInput",
+        "name": "owner_name",
+        "label": "Your name",
+        "input-type": "text",
+        "required": false
+       },
+       {
+        "type": "Footer",
+        "label": "Submit",
+        "on-click-action": {
+         "name": "complete",
+         "payload": {
+          "property_mode": "${form.property_mode}",
+          "property_type": "${form.property_type}",
+          "bedrooms": "${form.bedrooms}",
+          "rent_type": "${form.rent_type}",
+          "rental_amount": "${form.rental_amount}",
+          "furnishing": "${form.furnishing}",
+          "area": "${form.area}",
+          "city": "${form.city}",
+          "owner_name": "${form.owner_name}"
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

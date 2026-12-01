@@ -273,6 +273,46 @@ const ReminderLogSchema = new Schema({
 ReminderLogSchema.index({ phone: 1, step: 1 }, { unique: true });
 ReminderLogSchema.index({ sentAt: -1 });
 
+// Autobot > WhatsApp Register — one row per SUBMITTED Owner/Tenant form.
+// Owner -> a pending listing + pay link (Phase 2); Tenant -> a lead to call.
+// The tap -> form step is idempotent via sg_send_logs (eventKey 'reg:tap:*');
+// this collection only holds what people actually filled in.
+const RegisterSchema = new Schema({
+  phone:   { type: String, index: true },   // 91XXXXXXXXXX
+  intent:  { type: String, index: true },   // owner | tenant
+  wamid:   { type: String, index: true },   // the submission's message id
+  form:    Schema.Types.Mixed,              // the submitted field values, as sent
+  status:  { type: String, default: 'new', index: true }, // new | listing_pending | listed | lead | contacted
+  rentId:  { type: String, default: '' },   // set when a listing is created (Phase 2)
+  raId:    { type: Number, default: null }, // tenant requirement (BuyerAssistance.Ra_Id)
+  payLink: { type: String, default: '' },   // PayU link sent for the plan (Phase 2)
+  note:    { type: String, default: '' },
+  // Owner photo upload link (/wa-photos/<photoRef>): photos picked INSIDE the
+  // Flow cannot be fetched (Meta media ids, SmartGrowth exposes no download), so
+  // the owner uploads them on our own page straight onto the listing.
+  photoRef: { type: String, default: '', index: true },
+}, { timestamps: true });
+
+// One row per plan offered on WhatsApp after a registration. The link the person
+// taps is /wa-pay/<ref>: the ref is random, and the plan, amount and listing come
+// from THIS row, never from the URL, so a link cannot be edited into a cheaper plan.
+const WaPaySchema = new Schema({
+  ref:      { type: String, unique: true },     // 32 hex chars
+  phone:    { type: String, index: true },      // 91XXXXXXXXXX
+  intent:   String,                             // owner | tenant
+  planId:   String,
+  planName: String,
+  amount:   String,                             // as PayU hashes it
+  rentId:   { type: Number, default: null },    // owner -> AddModel.rentId
+  raId:     { type: Number, default: null },    // tenant -> BuyerAssistance.Ra_Id
+  name:     { type: String, default: '' },
+  status:   { type: String, default: 'open' },  // open | opened
+  txnid:    { type: String, default: '' },      // last PayU txnid started from this link
+  openedAt: Date,
+  result:   { type: String, default: '' },      // paid | pay failed (from the PayU row)
+  notified: { type: Boolean, default: false },  // WhatsApp confirmation sent
+}, { timestamps: true });
+
 module.exports = {
   SgSettings:        model('SgSettings', SettingsSchema, 'sg_settings'),
   SgCampaignLog:     model('SgCampaignLog', CampaignLogSchema, 'sg_campaign_logs'),
@@ -290,4 +330,6 @@ module.exports = {
   SgFollowupSetting: model('SgFollowupSetting', FollowupSettingSchema, 'sg_followup_settings'),
   SgFollowup:        model('SgFollowup', FollowupSchema, 'sg_followups'),
   SgReminderLog:     model('SgReminderLog', ReminderLogSchema, 'sg_reminder_logs'),
+  SgRegister:        model('SgRegister', RegisterSchema, 'sg_register'),
+  SgWaPay:           model('SgWaPay', WaPaySchema, 'sg_wa_pay'),
 };

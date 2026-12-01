@@ -1,0 +1,151 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "TENANT",
+      "title": "Find a rental",
+      "terminal": true,
+      "success": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Find a rental on Rent Pondy"
+          },
+          {
+            "type": "TextBody",
+            "text": "Fill what you can — nothing is compulsory. We will call you with matching homes."
+          },
+          {
+            "type": "Form",
+            "name": "tenant",
+            "children": [
+              {
+                "type": "Dropdown",
+                "name": "rent_budget",
+                "label": "Rent budget (per month)",
+                "required": false,
+                "data-source": [
+                  { "id": "below_5000", "title": "Below ₹5,000" },
+                  { "id": "5000_10000", "title": "₹5,000 - ₹10,000" },
+                  { "id": "10000_15000", "title": "₹10,000 - ₹15,000" },
+                  { "id": "15000_20000", "title": "₹15,000 - ₹20,000" },
+                  { "id": "20000_30000", "title": "₹20,000 - ₹30,000" },
+                  { "id": "30000_50000", "title": "₹30,000 - ₹50,000" },
+                  { "id": "above_50000", "title": "Above ₹50,000" }
+                ]
+              },
+              {
+                "type": "TextInput",
+                "name": "tenant_name",
+                "label": "Your name",
+                "input-type": "text",
+                "required": false
+              },
+              {
+                "type": "Dropdown",
+                "name": "looking_for",
+                "label": "BHK looking for",
+                "required": false,
+                "data-source": [
+                  { "id": "1 RK", "title": "1 RK" },
+                  { "id": "1 BHK", "title": "1 BHK" },
+                  { "id": "2 BHK", "title": "2 BHK" },
+                  { "id": "3 BHK", "title": "3 BHK" },
+                  { "id": "4+ BHK", "title": "4+ BHK" },
+                  { "id": "PG / Hostel", "title": "PG / Hostel" },
+                  { "id": "Commercial", "title": "Commercial" },
+                  { "id": "Any", "title": "Any" }
+                ]
+              },
+              {
+                "type": "Dropdown",
+                "name": "property_mode",
+                "label": "Property mode",
+                "required": false,
+                "data-source": [
+                  { "id": "Residential", "title": "Residential" },
+                  { "id": "Commercial", "title": "Commercial" }
+                ]
+              },
+              {
+                "type": "Dropdown",
+                "name": "property_type",
+                "label": "Property type",
+                "required": false,
+                "data-source": [
+                  { "id": "Apartment", "title": "Apartment" },
+                  { "id": "House", "title": "House" },
+                  { "id": "Villa", "title": "Villa" },
+                  { "id": "Farm House", "title": "Farm House" },
+                  { "id": "Plot", "title": "Plot" },
+                  { "id": "Land", "title": "Land" },
+                  { "id": "Hotel", "title": "Hotel" },
+                  { "id": "Resorts", "title": "Resorts" },
+                  { "id": "Commercial Building", "title": "Commercial Building" },
+                  { "id": "Guest House", "title": "Guest House" },
+                  { "id": "Godown", "title": "Godown" },
+                  { "id": "Industrial Building", "title": "Industrial Building" },
+                  { "id": "Any", "title": "Any" }
+                ]
+              },
+              {
+                "type": "Dropdown",
+                "name": "preferred_area",
+                "label": "Preferred area",
+                "required": false,
+                "data-source": [
+                  { "id": "White Town", "title": "White Town" },
+                  { "id": "Lawspet", "title": "Lawspet" },
+                  { "id": "Muthialpet", "title": "Muthialpet" },
+                  { "id": "Ariyankuppam", "title": "Ariyankuppam" },
+                  { "id": "Mudaliarpet", "title": "Mudaliarpet" },
+                  { "id": "Reddiarpalayam", "title": "Reddiarpalayam" },
+                  { "id": "Nellithope", "title": "Nellithope" },
+                  { "id": "Thengaithittu", "title": "Thengaithittu" },
+                  { "id": "Rainbow Nagar", "title": "Rainbow Nagar" },
+                  { "id": "Kadirkamam", "title": "Kadirkamam" },
+                  { "id": "Mettupalayam", "title": "Mettupalayam" },
+                  { "id": "Krishna Nagar", "title": "Krishna Nagar" },
+                  { "id": "Saram", "title": "Saram" },
+                  { "id": "Mission Street", "title": "Mission Street" },
+                  { "id": "Vazhuthavur Road", "title": "Vazhuthavur Road" },
+                  { "id": "Anna Nagar", "title": "Anna Nagar" },
+                  { "id": "Villianur", "title": "Villianur" },
+                  { "id": "Moolakulam", "title": "Moolakulam" },
+                  { "id": "Mullai Nagar", "title": "Mullai Nagar" },
+                  { "id": "Thavalakuppam", "title": "Thavalakuppam" },
+                  { "id": "Jipmer Campus", "title": "Jipmer Campus" },
+                  { "id": "Natesan Nagar", "title": "Natesan Nagar" },
+                  { "id": "Ashok Nagar", "title": "Ashok Nagar" },
+                  { "id": "Koodapakkam", "title": "Koodapakkam" },
+                  { "id": "Veerampattinam", "title": "Veerampattinam" },
+                  { "id": "Kottakuppam", "title": "Kottakuppam" },
+                  { "id": "Ezhil Nagar", "title": "Ezhil Nagar" },
+                  { "id": "Any", "title": "Any area" }
+                ]
+              },
+              {
+                "type": "Footer",
+                "label": "Submit",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "rent_budget": "${form.rent_budget}",
+                    "tenant_name": "${form.tenant_name}",
+                    "looking_for": "${form.looking_for}",
+                    "property_mode": "${form.property_mode}",
+                    "property_type": "${form.property_type}",
+                    "preferred_area": "${form.preferred_area}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -15,9 +15,11 @@ const { NewUserBot } = require('./engine/newUserBot');
 const { Reminder } = require('./engine/reminder');
 const actions = require('./engine/actions');
 const { runnerAllowed } = require('./engine/pace');
+const { RegisterBot } = require('./engine/registerBot');
 
 const LOG = '[SmartGrowth]';
 const tasks = [];
+const regTasks = [];
 const busy = {};
 
 async function guarded(name, fn) {
@@ -52,4 +54,26 @@ function stop() {
   while (tasks.length) tasks.pop().stop();
 }
 
-module.exports = { start, stop };
+// The Owner/Tenant registration responder — gated on ITS OWN switch
+// (SG_REGISTER_BOT=1), independent of SMARTGROWTH_RUNNER, so it can watch the
+// WhatsApp inbox and open the registration forms WITHOUT waking the broadcast /
+// new-user / reminder senders. Exactly one server should carry it.
+function startRegister() {
+  if (regTasks.length) return;
+  if (String(process.env.SG_REGISTER_BOT || '') !== '1') {
+    console.log(LOG, 'register responder asleep — SG_REGISTER_BOT is not 1 on this server.');
+    return;
+  }
+  const opts = { timezone: 'Asia/Kolkata' };
+  regTasks.push(cron.schedule('* * * * *', () => guarded('register', async () => {
+    const r = new RegisterBot();
+    return { sent: await r.run(), log: r.log };
+  }), opts));
+  console.log(LOG, 'register responder armed — Owner/Tenant taps open the forms every minute.');
+}
+
+function stopRegister() {
+  while (regTasks.length) regTasks.pop().stop();
+}
+
+module.exports = { start, stop, startRegister, stopRegister };
