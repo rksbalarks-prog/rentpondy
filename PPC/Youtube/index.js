@@ -180,8 +180,11 @@ router.post('/auto/settings', requireKey, async (req, res) => {
 // Dry build one Short now and return its public URL (NO upload, NO "shown" record).
 router.post('/auto/preview', requireKey, async (req, res) => {
   try {
-    const count = parseInt((req.body && req.body.cards) || 0, 10) || 0;
-    const r = await auto.buildPreview(count);
+    const b = req.body || {};
+    const over = {};
+    if ('voice' in b) over.voice = !!b.voice;
+    if ('music' in b) over.music = !!b.music;
+    const r = await auto.buildPreview(parseInt(b.cards || 0, 10) || 0, over);
     ok(res, r);
   } catch (e) { fail(res, e.message); }
 });

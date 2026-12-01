@@ -37,16 +37,24 @@ function watermark(site) {
   return [w(40, 140), w(360, 470), w(120, 800)].join(',');
 }
 
+// treat placeholder junk ("Not Specified", "0", "NA"…) as empty
+const JUNK = new Set(['not specified', 'notspecified', '0', 'na', 'n/a', 'none', 'nil', '-', 'null', 'undefined', 'not mentioned', 'anyone', 'for anyone']);
+const good = (v) => ok(v) && !JUNK.has(String(v).trim().toLowerCase());
+
 // privacy-safe display fields for one rental listing
 function lines(p) {
+  const kind = good(p.propertyType) ? p.propertyType : (good(p.propertyMode) ? p.propertyMode : 'Property');
+  const bhk = good(p.bedrooms) ? (/^\d+$/.test(String(p.bedrooms).trim()) ? String(p.bedrooms).trim() + ' BHK' : String(p.bedrooms).trim()) : '';
+  const title = cut([bhk, kind].filter(Boolean).join(' '), 34) || 'Property';
+  const area = Number(p.totalArea) > 0 ? (p.totalArea + ' ' + (good(p.areaUnit) ? p.areaUnit : 'sqft')) : '';
   return {
     id:    '#' + (p.rentId != null ? p.rentId : ''),
-    title: cut([ok(p.bedrooms) ? p.bedrooms : '', ok(p.propertyType) ? p.propertyType : (ok(p.propertyMode) ? p.propertyMode : 'Property')].filter(Boolean).join(' '), 34),
-    tag:   cut('For ' + (ok(p.rentType) ? p.rentType : 'Rent'), 30),
+    title,
+    tag:   good(p.rentType) ? cut('For ' + p.rentType, 30) : 'For Rent',
     rent:  p.callForRent ? 'Call for Rent'
-            : (Number(p.rentalAmount) > 0 ? 'Rs ' + Number(p.rentalAmount).toLocaleString('en-IN') + '/mo' : 'Price on request'),
-    loc:   cut([p.area, p.city, p.district].filter(ok).slice(0, 2).join(', '), 34) || 'Puducherry',
-    extra: cut([ok(p.furnished) ? p.furnished : '', ok(p.totalArea) ? (p.totalArea + ' ' + (ok(p.areaUnit) ? p.areaUnit : 'sqft')) : ''].filter(Boolean).slice(0, 2).join('  ·  '), 34),
+            : (Number(p.rentalAmount) > 0 ? 'Rs ' + Number(p.rentalAmount).toLocaleString('en-IN') + '/mo' : 'Call for Rent'),
+    loc:   cut([p.area, p.city, p.district].filter(good).slice(0, 2).join(', '), 34) || 'Puducherry',
+    extra: cut([good(p.furnished) ? p.furnished : '', area].filter(Boolean).slice(0, 2).join('  ·  '), 34),
   };
 }
 
@@ -56,55 +64,68 @@ function tf(work, text) {
   fs.writeFileSync(p, str(text)); return p;
 }
 
-// ── one vertical card (1080x1920) ──
-async function cardV(work, photo, p, n, total, out, o) {
+// ── one vertical card (1080x1920). T = duration (s); voiceMp3 = optional
+// per-card narration (muxed loud; the card holds for T ≈ the voice length) ──
+async function cardV(work, photo, p, n, total, out, o, T, voiceMp3) {
+  // Clean "property listing card" look: a white card on a blurred backdrop, a
+  // brand header band ("PROPERTY FOR RENT"), the photo, labelled Type/Rent/Area
+  // rows, and a brand footer with the site + office number.
   const L = lines(p);
   const f = {
-    site: tf(work, o.site), hdr: tf(work, n + ' / ' + total), id: tf(work, L.id),
-    title: tf(work, L.title), tag: tf(work, L.tag), rent: tf(work, L.rent),
-    loc: tf(work, L.loc), extra: L.extra ? tf(work, L.extra) : null, office: tf(work, 'Call: ' + o.office),
+    hdr: tf(work, 'PROPERTY FOR RENT'), cnt: tf(work, n + ' / ' + total), id: tf(work, 'ID: ' + (p.rentId != null ? p.rentId : '')),
+    typeL: tf(work, 'Type'), typeV: tf(work, L.title),
+    rentL: tf(work, 'Rent'), rentV: tf(work, L.rent),
+    areaL: tf(work, 'Area'), areaV: tf(work, L.loc),
+    extra: L.extra ? tf(work, L.extra) : null,
+    foot: tf(work, o.site + '   |   Call: ' + o.office),
   };
-  const hex = o.color.replace('0x', '#');
   const draws = [
-    dt(f.site, { size: 34, x: 185, y: 48, bold: true }),
-    dt(f.hdr, { size: 34, x: 'w-text_w-40', y: 48, bold: true }),
-    dt(f.id, { size: 30, color: hex, x: 'w-text_w-44', y: 150, bold: true }),
-    dt(f.title, { size: 54, x: 70, y: 1500, bold: true }),
-    dt(f.tag, { size: 34, color: '#C8F7D8', x: 72, y: 1566 }),
-    dt(f.rent, { size: 46, color: '#FFE08A', x: 70, y: 1624, bold: true }),
-    dt(f.loc, { size: 38, x: 70, y: 1690 }),
+    dt(f.cnt, { size: 34, color: 'white', x: 'w-text_w-70', y: 232, bold: true }),
+    dt(f.hdr, { size: 40, color: 'white', x: 190, y: 332, bold: true }),
+    dt(f.id, { size: 36, color: '#FFE08A', x: 'w-text_w-80', y: 334, bold: true }),
+    dt(f.typeL, { size: 38, color: '#6B7280', x: 128, y: 1152, shadow: false }),
+    dt(f.typeV, { size: 48, color: '#111827', x: 300, y: 1144, bold: true, shadow: false }),
+    dt(f.rentL, { size: 38, color: '#6B7280', x: 128, y: 1248, shadow: false }),
+    dt(f.rentV, { size: 50, color: '#C62828', x: 300, y: 1240, bold: true, shadow: false }),
+    dt(f.areaL, { size: 38, color: '#6B7280', x: 128, y: 1344, shadow: false }),
+    dt(f.areaV, { size: 44, color: '#111827', x: 300, y: 1340, shadow: false }),
+    dt(f.foot, { size: 32, color: 'white', x: '(w-text_w)/2', y: 1596, bold: true }),
   ];
-  if (f.extra) draws.push(dt(f.extra, { size: 32, color: '#DDDDDD', x: 72, y: 1746 }));
-  draws.push(dt(f.office, { size: 36, x: 70, y: 1804, bold: true }));
-  const graph = [
+  if (f.extra) draws.push(dt(f.extra, { size: 32, color: '#6B7280', x: 128, y: 1428, shadow: false }));
+  const vgraph = [
     '[0:v]split=2[a][b]',
-    '[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=12,scale=1080:1920,eq=brightness=-0.24:saturation=0.75[bg]',
-    `[b]scale=900:1090:force_original_aspect_ratio=decrease,${watermark(o.site)},pad=iw+20:ih+20:10:10:white[fg]`,
-    '[1:v]scale=130:130[lg]',
-    '[bg]drawbox=x=0:y=0:w=1080:h=120:color=black@0.40:t=fill,drawbox=x=40:y=1470:w=1000:h=380:color=black@0.46:t=fill[bgx]',
-    '[bgx][fg]overlay=x=(W-w)/2:y=215+(1110-h)/2[v1]',
-    '[v1][lg]overlay=x=40:y=28[v2]',
-    `[v2]${draws.join(',')},fade=t=in:st=0:d=0.4,fade=t=out:st=${(o.T - 0.4).toFixed(2)}:d=0.4,format=yuv420p,setsar=1[v]`,
-  ].join(';');
-  await ff(['-loop', '1', '-i', photo, '-i', o.logo, '-f', 'lavfi', '-t', String(o.T), '-i', 'anullsrc=r=44100:cl=stereo',
-    '-filter_complex', graph, '-map', '[v]', '-map', '2:a', '-t', String(o.T), '-r', '25',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', out]);
+    '[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=16,scale=1080:1920,eq=brightness=-0.32:saturation=0.7[bg]',
+    `[b]scale=872:596:force_original_aspect_ratio=decrease,${watermark(o.site)},pad=872:596:(872-iw)/2:(596-ih)/2:white[ph]`,
+    '[1:v]scale=78:78[lg]',
+    `[bg]drawbox=x=64:y=300:w=952:h=1380:color=white@0.97:t=fill,drawbox=x=64:y=300:w=952:h=116:color=${o.color}:t=fill,drawbox=x=64:y=1564:w=952:h=116:color=${o.color}:t=fill,drawbox=x=64:y=300:w=952:h=1380:color=0xD4D4D4:t=4[card]`,
+    '[card][ph]overlay=x=104:y=452[v1]',
+    '[v1][lg]overlay=x=90:y=319[v2]',
+    `[v2]${draws.join(',')},fade=t=in:st=0:d=0.4,fade=t=out:st=${(T - 0.4).toFixed(2)}:d=0.4,format=yuv420p,setsar=1[v]`,
+  ];
+  const args = ['-loop', '1', '-i', photo, '-i', o.logo];
+  let filter; let mapA;
+  if (voiceMp3) { args.push('-i', voiceMp3); filter = vgraph.join(';') + ';[2:a]volume=1.7,apad[aud]'; mapA = '[aud]'; }
+  else { args.push('-f', 'lavfi', '-t', T.toFixed(2), '-i', 'anullsrc=r=44100:cl=stereo'); filter = vgraph.join(';'); mapA = '2:a'; }
+  await ff([...args, '-filter_complex', filter, '-map', '[v]', '-map', mapA, '-t', T.toFixed(2), '-r', '25',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', out]);
 }
 
 // ── vertical closing card ──
-async function ctaV(work, out, o) {
+async function ctaV(work, out, o, T, voiceMp3) {
   const f = { big: tf(work, o.ctaText || 'Find your next home'), site: tf(work, o.site), office: tf(work, 'Call ' + o.office) };
   const draws = [
-    dt(f.big, { size: 64, x: '(w-text_w)/2', y: 760, bold: true }),
+    dt(f.big, { size: 60, x: '(w-text_w)/2', y: 760, bold: true }),
     dt(f.site, { size: 52, x: '(w-text_w)/2', y: 860, bold: true }),
     dt(f.office, { size: 44, x: '(w-text_w)/2', y: 950 }),
   ].join(',');
-  const graph = ['[1:v]scale=320:320[lg]', '[0:v][lg]overlay=x=(W-w)/2:y=380[v1]',
-    `[v1]${draws},fade=t=in:st=0:d=0.4,format=yuv420p,setsar=1[v]`].join(';');
-  await ff(['-f', 'lavfi', '-t', String(o.TCTA), '-i', `color=c=${o.color}:s=1080x1920:r=25`,
-    '-loop', '1', '-i', o.logo, '-f', 'lavfi', '-t', String(o.TCTA), '-i', 'anullsrc=r=44100:cl=stereo',
-    '-filter_complex', graph, '-map', '[v]', '-map', '2:a', '-t', String(o.TCTA), '-r', '25',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', out]);
+  const vgraph = ['[1:v]scale=320:320[lg]', '[0:v][lg]overlay=x=(W-w)/2:y=380[v1]',
+    `[v1]${draws},fade=t=in:st=0:d=0.4,format=yuv420p,setsar=1[v]`];
+  const args = ['-f', 'lavfi', '-t', T.toFixed(2), '-i', `color=c=${o.color}:s=1080x1920:r=25`, '-loop', '1', '-i', o.logo];
+  let filter; let mapA;
+  if (voiceMp3) { args.push('-i', voiceMp3); filter = vgraph.join(';') + ';[2:a]volume=1.7,apad[aud]'; mapA = '[aud]'; }
+  else { args.push('-f', 'lavfi', '-t', T.toFixed(2), '-i', 'anullsrc=r=44100:cl=stereo'); filter = vgraph.join(';'); mapA = '2:a'; }
+  await ff([...args, '-filter_complex', filter, '-map', '[v]', '-map', mapA, '-t', T.toFixed(2), '-r', '25',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', out]);
 }
 
 async function thumbV(photo, out, o) {
@@ -118,33 +139,90 @@ async function concat(clips, out) {
   await sh('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out]);
 }
 
+async function durationOf(f) {
+  const o = await sh('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]);
+  return parseFloat(o) || 0;
+}
+
+// Mux a voice-over and/or background music onto a (silent) video. Voice is loud
+// and padded to the clip; music is low and fades out near the end (looped to
+// cover the whole clip). Video stream is copied (no re-encode).
+async function mixAudio(video, { voiceMp3, musicMp3 }, out) {
+  if (!voiceMp3 && !musicMp3) return video;
+  const D = await durationOf(video);
+  const args = ['-i', video];
+  const parts = [];
+  const labels = [];
+  let idx = 1;
+  if (voiceMp3) { args.push('-i', voiceMp3); parts.push(`[${idx}:a]volume=1.8,apad[vo]`); labels.push('[vo]'); idx++; }
+  if (musicMp3) { args.push('-stream_loop', '-1', '-i', musicMp3); parts.push(`[${idx}:a]volume=0.20,afade=t=out:st=${Math.max(0, D - 2).toFixed(2)}:d=2[mu]`); labels.push('[mu]'); idx++; }
+  let filter; let mapA;
+  if (labels.length === 2) { filter = parts.join(';') + `;${labels.join('')}amix=inputs=2:duration=longest:normalize=0[a]`; mapA = '[a]'; }
+  else { filter = parts.join(';'); mapA = labels[0]; }
+  await ff([...args, '-filter_complex', filter, '-map', '0:v', '-map', mapA, '-t', D.toFixed(2), '-c:v', 'copy', '-c:a', 'aac', '-ar', '44100', '-ac', '2', out]);
+  return out;
+}
+
+// Lay background music UNDER a video that already has its own (voice or silent)
+// audio track — music looped, low, fading out near the end.
+async function addMusicUnder(video, music, out) {
+  const D = await durationOf(video);
+  const filter = `[1:a]volume=0.18,afade=t=out:st=${Math.max(0, D - 2).toFixed(2)}:d=2[m];[0:a][m]amix=inputs=2:duration=first:normalize=0[a]`;
+  await ff(['-i', video, '-stream_loop', '-1', '-i', music, '-filter_complex', filter, '-map', '0:v', '-map', '[a]', '-t', D.toFixed(2), '-c:v', 'copy', '-c:a', 'aac', '-ar', '44100', '-ac', '2', out]);
+  return out;
+}
+
 /**
  * Build a vertical Short. items = [{ p: listingDoc, ph: absolutePhotoPath }].
- * opts: { office, color, logo, site, outDir }. Returns { mp4, thumb, rentIds }.
+ * opts: { office, color, logo, site, outDir, voices[], ctaVoice, musicMp3 }.
+ * When `voices` (one mp3 per item) is given, each card holds for its line's
+ * length and speaks it; music (if any) plays low underneath the whole clip.
+ * Returns { mp4, thumb, rentIds }.
  */
 async function buildShort(items, opts = {}) {
   const o = {
     office: opts.office || '+91 81227 14364', color: opts.color || '0x16A34A',
-    logo: opts.logo || '/var/www/rentpondy.com/site/process/logo512.png',
-    site: opts.site || 'rentpondy.com', T: 5.0, TCTA: 4.0, ctaText: opts.ctaText,
+    logo: opts.logo || '/opt/pondy/rentpondy-api/brand/rentpondylogo.png',
+    site: opts.site || 'rentpondy.com', ctaText: opts.ctaText,
   };
   if (!items || items.length < 2) throw new Error('need at least 2 listings');
+  const voices = Array.isArray(opts.voices) ? opts.voices : null;
+  const ctaVoice = opts.ctaVoice || null;
+  const music = opts.musicMp3 || null;
+  const MINT = 3.8, MAXT = 9.0, PAD = 0.9;
+
   const work = mkWork();
   const clips = [];
   for (let i = 0; i < items.length; i++) {
     const out = path.join(work, 'c' + i + '.mp4');
-    await cardV(work, items[i].ph, items[i].p, i + 1, items.length, out, o);
+    const vmp3 = voices ? voices[i] : null;
+    let T = 5.0;
+    if (vmp3) { const vd = await durationOf(vmp3); T = Math.min(MAXT, Math.max(MINT, vd + PAD)); }
+    await cardV(work, items[i].ph, items[i].p, i + 1, items.length, out, o, T, vmp3);
     clips.push(out);
   }
-  const cta = path.join(work, 'cta.mp4'); await ctaV(work, cta, o); clips.push(cta);
+  const cta = path.join(work, 'cta.mp4');
+  let Tcta = 4.0;
+  if (ctaVoice) { const vd = await durationOf(ctaVoice); Tcta = Math.min(MAXT, Math.max(3.0, vd + PAD)); }
+  await ctaV(work, cta, o, Tcta, ctaVoice);
+  clips.push(cta);
+
   const outDir = opts.outDir || work;
   fs.mkdirSync(outDir, { recursive: true });
   const id = crypto.randomBytes(5).toString('hex');
-  const mp4 = path.join(outDir, 'short_' + id + '.mp4');
+  const base = path.join(outDir, 'short_' + id + (music ? '_nomusic' : '') + '.mp4');
+  await concat(clips, base);
+  let mp4 = base;
+  if (music) {
+    mp4 = path.join(outDir, 'short_' + id + '.mp4');
+    await addMusicUnder(base, music, mp4);
+    try { fs.unlinkSync(base); } catch (_) {}
+  }
   const thumb = path.join(outDir, 'short_' + id + '.jpg');
-  await concat(clips, mp4);
   await thumbV(items[0].ph, thumb, o);
-  try { fs.rmSync(work, { recursive: true, force: true }); } catch (_) {}
+  // clean the intermediate clips — but never the folder that holds the final
+  // mp4/thumb (when the caller passed no outDir, they live inside `work`).
+  if (path.resolve(outDir) !== path.resolve(work)) { try { fs.rmSync(work, { recursive: true, force: true }); } catch (_) {} }
   return { mp4, thumb, rentIds: items.map((x) => x.p.rentId) };
 }
 

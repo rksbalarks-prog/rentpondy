@@ -152,7 +152,7 @@ export default function Youtube() {
   }
   async function doPreview() {
     setAutoBusy('preview'); setPreview(null);
-    try { const r = await autoPost('/preview', { cards: autoForm.cardsPerShort }); setPreview(r); setMsg({ type: 'success', text: 'Preview built (' + r.cards + ' cards) — nothing uploaded.' }); }
+    try { const r = await autoPost('/preview', { cards: autoForm.cardsPerShort, voice: !!autoForm.voiceOn, music: !!autoForm.musicOn }); setPreview(r); setMsg({ type: 'success', text: 'Preview built (' + r.cards + ' cards) — nothing uploaded.' }); }
     catch (e) { setMsg({ type: 'danger', text: e.message }); }
     finally { setAutoBusy(''); }
   }
@@ -325,7 +325,11 @@ export default function Youtube() {
                   <Form.Control size="sm" value={autoForm.officePhone || ''} onChange={(e) => setF('officePhone', e.target.value)} />
                 </Form.Group>
               </div>
-              <div style={{ marginTop: 12, fontSize: 12, color: '#94a3b8' }}>Coming next (greyed out): evening round-up, voice-over, Facebook &amp; Instagram repost, YouTube Live.</div>
+              <div style={{ display: 'flex', gap: 24, marginTop: 14, flexWrap: 'wrap' }}>
+                <Form.Check type="switch" id="voiceOn" label="Voice-over (AI narration — small cost per video)" checked={!!autoForm.voiceOn} onChange={(e) => setF('voiceOn', e.target.checked)} />
+                <Form.Check type="switch" id="musicOn" label="Background music" checked={!!autoForm.musicOn} onChange={(e) => setF('musicOn', e.target.checked)} />
+              </div>
+              <div style={{ marginTop: 12, fontSize: 12, color: '#94a3b8' }}>Coming next (greyed out): evening round-up, Facebook &amp; Instagram repost, YouTube Live.</div>
               <div style={{ display: 'flex', gap: 16, marginTop: 6 }}>
                 <Form.Check type="switch" id="eveningOn" label="Evening video" disabled checked={false} readOnly />
                 <Form.Check type="switch" id="fbOn" label="Facebook" disabled checked={false} readOnly />

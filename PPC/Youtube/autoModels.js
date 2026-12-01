@@ -30,7 +30,7 @@ const AutoSettingsSchema = new Schema({
   // ── brand bits shown on the video ──
   officePhone:   { type: String, default: '+91 81227 14364' },
   brandColor:    { type: String, default: '0x16A34A' },
-  logoPath:      { type: String, default: '/var/www/rentpondy.com/site/process/logo512.png' },
+  logoPath:      { type: String, default: '/opt/pondy/rentpondy-api/brand/rentpondylogo.png' },
   siteText:      { type: String, default: 'rentpondy.com' },
 
   // ── runtime bookkeeping ──

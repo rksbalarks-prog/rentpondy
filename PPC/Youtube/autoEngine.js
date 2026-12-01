@@ -15,9 +15,12 @@ const builder = require('./videoBuilder');
 const { YtAutoSettings, YtAutoShown, YtVideoQueue } = require('./autoModels');
 const { YtLog } = require('./models');
 const AddModel = require('../AddModel');
+const tts = require('./tts');
 
 const APP = path.resolve(__dirname, '..');            // /opt/pondy/rentpondy-api (live) or repo PPC/
 const UPLOADS = path.join(APP, 'uploads');
+const MUSIC_DIR = path.join(APP, 'brand', 'music');
+const MUSIC_CREDIT = 'Music: "Carefree" by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 — http://creativecommons.org/licenses/by/4.0/';
 const PUBLIC_UPLOADS = process.env.YT_PUBLIC_UPLOADS || 'https://rentpondy.com/PPC/uploads';
 const REPEAT_DAYS = 30;
 const MIN_CARDS = 3;
@@ -53,6 +56,8 @@ function resolvePhoto(s) {
   return fs.existsSync(p) ? p : null;
 }
 const ok = (v) => { const s = String(v == null ? '' : v).trim().toLowerCase(); return s && s !== 'undefined' && s !== 'null'; };
+const JUNK = new Set(['not specified', 'notspecified', '0', 'na', 'n/a', 'none', 'nil', '-', 'null', 'undefined', 'not mentioned', 'anyone', 'for anyone']);
+const good = (v) => ok(v) && !JUNK.has(String(v).trim().toLowerCase());
 
 // Pick `count` eligible listings: active + photos on disk + some locality,
 // not shown in the last 30 days, never-shown first then newest.
@@ -71,7 +76,13 @@ async function pickListings(count) {
   const eligible = [];
   for (const p of cand) {
     if (recentSet.has(p.rentId)) continue;
-    if (!ok(p.area) && !ok(p.city) && !ok(p.district)) continue;
+    // Only COMPLETE listings — skip anything with unspecified / empty data.
+    // Owner (30 Nov 2026): require a REAL property type (not the generic
+    // propertyMode fallback) and a real area. "Call for Rent" is allowed.
+    const hasType = good(p.propertyType);
+    const hasArea = good(p.area);
+    const hasRent = p.callForRent === true || Number(p.rentalAmount) > 0;
+    if (!hasType || !hasArea || !hasRent) continue;
     const ph = (p.photos || []).map(resolvePhoto).find(Boolean);
     if (!ph) continue;
     eligible.push({ p, ph, fresh: !everSet.has(p.rentId) });
@@ -97,14 +108,58 @@ function opts(d) {
   return { office: d.officePhone, color: d.brandColor, logo: d.logoPath, site: d.siteText };
 }
 
+function pickMusic() {
+  try { const f = fs.readdirSync(MUSIC_DIR).filter((x) => /\.mp3$/i.test(x)); return f.length ? path.join(MUSIC_DIR, f[Math.floor(Math.random() * f.length)]) : null; }
+  catch (_) { return null; }
+}
+
+// Tanglish voice-over (Tamil script + English keywords) — matches the WhatsApp
+// bot voice. On-screen card text stays English (ffmpeg can't shape Tamil); only
+// the spoken narration is Tamil. One crisp line per listing, so the voice
+// describes EACH home (not one generic blurb), and each card holds for its line.
+const VOICE_INSTRUCTIONS = 'Speak like a warm, friendly real-estate agent from Puducherry happily telling a customer about new homes. Natural, human and lively, with gentle enthusiasm — never robotic or monotone. The text mixes Tamil and English; pronounce the Tamil words naturally and clearly.';
+const CTA_LINE = 'மேல விவரங்களுக்கு, screen-ல இருக்கற number-க்கு call அல்லது WhatsApp பண்ணுங்க. rentpondy.com-ஐ இன்னைக்கே பாருங்க!';
+
+function spokenRent(p) {
+  if (p.callForRent) return 'owner-ஐ call பண்ணுங்க';
+  const a = Number(p.rentalAmount);
+  return a > 0 ? `மாசம் வாடகை ${a.toLocaleString('en-IN')} ரூபாய்` : 'வாடகை விலைக்கு call பண்ணுங்க';
+}
+
+function lineText(p, isFirst) {
+  const bhk = good(p.bedrooms) ? (/^\d+$/.test(String(p.bedrooms).trim()) ? String(p.bedrooms).trim() + ' BHK ' : String(p.bedrooms).trim() + ' ') : '';
+  const type = good(p.propertyType) ? p.propertyType : (good(p.propertyMode) ? p.propertyMode : 'property');
+  const where = good(p.area) ? p.area : (good(p.city) ? p.city : 'புதுச்சேரி');
+  const intro = isFirst ? 'Rent Pondy-ல புதிய வீடுகள்! ' : '';
+  return `${intro}${where}-ல ${bhk}${type}, ${spokenRent(p)}.`;
+}
+
+// Per-card voices + closing voice + music, honouring the switches (preview may
+// override). A voice failure falls back to silent cards.
+async function audioFor(items, d, over = {}) {
+  const wantVoice = over.voice != null ? !!over.voice : !!d.voiceOn;
+  const wantMusic = over.music != null ? !!over.music : !!d.musicOn;
+  let voices = null, ctaVoice = null, musicMp3 = null, credit = '';
+  if (wantVoice) {
+    try {
+      voices = [];
+      for (let i = 0; i < items.length; i++) voices.push(await tts.speak(lineText(items[i].p, i === 0), { instructions: VOICE_INSTRUCTIONS }));
+      ctaVoice = await tts.speak(CTA_LINE, { instructions: VOICE_INSTRUCTIONS });
+    } catch (e) { await log('voice-fail', e.message); voices = null; ctaVoice = null; }
+  }
+  if (wantMusic) { musicMp3 = pickMusic(); if (musicMp3) credit = MUSIC_CREDIT; }
+  return { voices, ctaVoice, musicMp3, credit };
+}
+
 // On-demand DRY build: make one Short, drop it in public uploads, return the URL.
 // Does NOT upload and does NOT record "shown" (so it never burns the pool).
-async function buildPreview(count) {
+async function buildPreview(count, over = {}) {
   const d = await getSettings();
   const n = Math.min(9, Math.max(MIN_CARDS, count || d.cardsPerShort));
   const items = await pickListings(n);
   if (items.length < 2) throw new Error('Not enough fresh listings with photos right now (got ' + items.length + ').');
-  const { mp4, thumb } = await builder.buildShort(items, { ...opts(d), outDir: UPLOADS });
+  const av = await audioFor(items, d, over);
+  const { mp4, thumb } = await builder.buildShort(items, { ...opts(d), outDir: UPLOADS, voices: av.voices, ctaVoice: av.ctaVoice, musicMp3: av.musicMp3 });
   const name = path.basename(mp4), tname = path.basename(thumb);
   await log('preview', 'built ' + items.map((x) => '#' + x.p.rentId).join(' '));
   return {
@@ -151,10 +206,12 @@ async function run(dry = false) {
   if (dry) { await log('auto-dry', 'would upload ' + items.map((x) => '#' + x.p.rentId).join(' ')); return { dry: true, rentIds: items.map((x) => x.p.rentId) }; }
 
   const meta = seo(items, d);
+  const av = await audioFor(items, d);
+  if (av.credit) meta.description += '\n\n' + av.credit;
   const q = await YtVideoQueue.create({ kind: 'short', rentIds: items.map((x) => x.p.rentId), title: meta.title, status: 'queued' });
   let built;
   try {
-    built = await builder.buildShort(items, { ...opts(d), outDir: UPLOADS });
+    built = await builder.buildShort(items, { ...opts(d), outDir: UPLOADS, voices: av.voices, ctaVoice: av.ctaVoice, musicMp3: av.musicMp3 });
     q.filePath = built.mp4; q.thumbPath = built.thumb; await q.save();
     const video = await yt.uploadVideo(built.mp4, { ...meta, privacyStatus: 'public' });
     q.youtubeId = video.id; q.status = 'uploaded'; q.uploadedAt = new Date(); await q.save();
