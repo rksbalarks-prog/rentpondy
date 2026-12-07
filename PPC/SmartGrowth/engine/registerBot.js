@@ -15,6 +15,10 @@
 //   4. That link (/wa-pay/<ref>, routes/waPay.js) opens PayU for that plan, with
 //      the app's own success URL — so paying activates the listing exactly as a
 //      payment from the app does.
+//   5. "Buy points" (More options, or typing "points") -> one card per active
+//      points pack (the app's PointsPlan); paid through the app's own points
+//      PayU callback, which credits PointsBalance — points are a separate
+//      product from the tenant assistance plans (owner, 7 Dec 2026).
 //
 // WHY A POLLING BOT, not a webhook: SmartGrowth does not reliably push inbound
 // to us, so — exactly like PM's WhatsappBot — we POLL the SmartGrowth inbox
@@ -36,7 +40,7 @@
 const crypto = require('crypto');
 const sg = require('../client');
 const U = require('../util');
-const { SgSendLog, SgRegister, SgWaPay } = require('../models');
+const { SgSendLog, SgRegister, SgWaPay, SgBrand } = require('../models');
 const { blocks } = require('../guards');
 
 // ── Config (env-overridable; live flow ids from 30 Nov 2026) ─────────────────
@@ -86,11 +90,23 @@ function classify(body) {
   // Anything longer than a button title is free text: the welcome menu (owner,
   // 1 Dec 2026: "if they type anything then this would appear").
   if (b.length > 24) return 'other';
+  // The shared number (owner, 2 Dec 2026): the business buttons of the brand
+  // welcome, and Pondy Property's Seller / Buyer. Seller / buyer "missing
+  // details" / "Fix … details" are checked before Rent's owner/tenant ones.
+  if (/^\W*rent\s*pondy\W*$|brand_rent/.test(b)) return 'brand_rent';
+  if (/^\W*pondy\s*propert(y|ies)\W*$|brand_pp/.test(b)) return 'brand_pp';
+  if (/^\W*pondy\s*jobs?\W*$|brand_job/.test(b)) return 'brand_job';
+  // "Buy points" / "points" (owner, 7 Dec 2026) — before seller/buyer, as "buy points" contains "buy".
+  if (/(^|[^a-z])points?([^a-z]|$)|rp_points/.test(b)) return 'points';
+  if (/missing|fill|fix/.test(b) && /seller|buyer/.test(b)) return /buyer/.test(b) ? 'fill_buyer' : 'fill_seller';
+  if (/(^|[^a-z])sell(er)?([^a-z]|$)|pp_seller/.test(b)) return 'seller';
+  if (/(^|[^a-z])buy(er)?([^a-z]|$)|pp_buyer/.test(b)) return 'buyer';
   if (/(^|[^a-z])pay[\s_]*now([^a-z]|$)/.test(b)) return 'paynow';   // title "Pay now" or id "rp_pay_now"
   if (/(^|[^a-z])photos?([^a-z]|$)/.test(b)) return 'photos';          // "photos", "add photo", "upload photos"
   // The "More" menu (owner, 1 Dec 2026). Checked BEFORE owner/tenant because
   // "Owner: missing details" also contains "owner". Title or row id both match.
-  if (/missing|fill[\s_]*(owner|tenant)/.test(b)) return /tenant/.test(b) ? 'fill_tenant' : 'fill_owner';
+  // "Fix owner details" / "Fix tenant details" are the reply-button titles (≤ 20 chars).
+  if (/missing|fill[\s_]*(owner|tenant)|fix[\s_]*(owner|tenant)/.test(b)) return /tenant/.test(b) ? 'fill_tenant' : 'fill_owner';
   if (/match/.test(b)) return 'matched';
   if (/download|(^|[^a-z])app([^a-z]|$)|rp_app/.test(b)) return 'app';
   if (/website|rp_web|^web$/.test(b)) return 'web';
@@ -153,6 +169,7 @@ function moreMenuPayload(to) {
             row('rp_fill_owner', 'Owner: missing details', 'Complete your property listing'),
             row('rp_fill_tenant', 'Tenant: missing details', 'Complete your rental request'),
             row('rp_matched', 'Matched properties', 'Homes that match what you are looking for'),
+            row('rp_points', 'Buy points', 'Points to see owner contact numbers'),
             row('rp_app', 'Download app', 'Get the Rent Pondy app'),
             row('rp_web', 'Visit website', 'rentpondy.com'),
           ],
@@ -224,8 +241,25 @@ function flowPayload(to, intent, token, bodyText) {   // token/bodyText: optiona
 // footer): on 1 Dec 2026 SmartGrowth answered 2xx to our header+footer versions
 // yet nothing reached the phone.
 
-/** A text message with one "Pay now" reply button under it. */
-function payNowPayload(to, text) {
+// The reply buttons the bot puts under its messages (owner, 1 Dec 2026: "add
+// relevant buttons and the More options menu for all messages"). Titles ≤ 20
+// chars, and every title is one classify() already understands, so a tap on
+// any of them is answered.
+const BTN = {
+  payNow:    { id: PAY_BUTTON_ID,   title: 'Pay now' },
+  photos:    { id: 'rp_photos',     title: 'Add photos' },
+  fixOwner:  { id: 'rp_fix_owner',  title: 'Fix owner details' },
+  fixTenant: { id: 'rp_fix_tenant', title: 'Fix tenant details' },
+  matched:   { id: 'rp_matched',    title: 'Matched properties' },
+  points:    { id: 'rp_points',     title: 'Buy points' },
+  owner:     { id: 'rp_owner',      title: 'Owner' },
+  tenant:    { id: 'rp_tenant',     title: 'Tenant' },
+};
+
+/** Text with up to 3 reply buttons (plain text when there are none). */
+function buttonsPayload(to, text, buttons) {
+  const btns = (buttons || []).filter(Boolean).slice(0, 3);
+  if (!btns.length) return { messaging_product: 'whatsapp', to, type: 'text', text: { body: String(text) } };
   return {
     messaging_product: 'whatsapp',
     to,
@@ -233,9 +267,14 @@ function payNowPayload(to, text) {
     interactive: {
       type: 'button',
       body: { text: String(text).slice(0, 1000) },
-      action: { buttons: [{ type: 'reply', reply: { id: PAY_BUTTON_ID, title: 'Pay now' } }] },
+      action: { buttons: btns.map((b) => ({ type: 'reply', reply: { id: b.id, title: b.title } })) },
     },
   };
+}
+
+/** A text message with a "Pay now" reply button (plus up to 2 more). */
+function payNowPayload(to, text, extra) {
+  return buttonsPayload(to, text, [BTN.payNow, ...(extra || [])]);
 }
 
 /** A card with one link button (a plan's "Pay now", or "Upload photos"). The
@@ -252,6 +291,36 @@ function planCardPayload(to, title, text, url, buttonText) {
       action: { name: 'cta_url', parameters: { display_text: String(buttonText || 'Pay now').slice(0, 20), url } },
     },
   };
+}
+
+// ── The shared number: Rent Pondy + Pondy Property + Pondy Job (owner, 2 Dec 2026) ──
+// Pondy Property (Seller / Buyer) lives in its own file; Rent's code paths here
+// are unchanged. A number's business (sg_brand) decides who answers a generic
+// tap ("Pay now", "More options", "hi"…); no row = Rent Pondy.
+const pp = require('./ppSale')({ buttonsPayload, planCardPayload, U, sg, blocks });
+
+async function brandOf(phone) {
+  try {
+    const row = await SgBrand.findOne({ phone: U.key91(phone) }).select('brand').lean();
+    return (row && row.brand) || 'rent';
+  } catch (_) { return 'rent'; }
+}
+async function setBrand(phone, brand) {
+  try { await SgBrand.updateOne({ phone: U.key91(phone) }, { $set: { brand } }, { upsert: true }); } catch (_) {}
+}
+
+// SG_BRAND_CHOOSER=1 turns on the 3-business welcome for "hi" — switched on only
+// when Pondy Property AND Pondy Job are both ready (owner's go-live order).
+const BRAND_CHOOSER = String(process.env.SG_BRAND_CHOOSER || '') === '1';
+const PP_INTENTS   = new Set(['brand_pp', 'seller', 'buyer', 'fill_seller', 'fill_buyer']);
+const RENT_INTENTS = new Set(['brand_rent', 'owner', 'tenant', 'fill_owner', 'fill_tenant']);
+function brandChooserPayload(to) {
+  return buttonsPayload(to,
+    'வணக்கம் 👋 Welcome!\n\nஎந்த சேவை வேண்டும்? கீழே தேர்வு செய்யுங்கள் 👇\n\n' +
+    '🏠 *Rent Pondy* – வீடு வாடகைக்கு விட / தேட\n' +
+    '🏡 *Pondy Property* – சொத்து வாங்க / விற்க\n' +
+    '💼 *Pondy Job* – வேலை போட / தேட',
+    [{ id: 'brand_rent', title: 'Rent Pondy' }, { id: 'brand_pp', title: 'Pondy Property' }, { id: 'brand_job', title: 'Pondy Job' }]);
 }
 
 /** The "Upload photos" card for one listing. */
@@ -441,19 +510,43 @@ class RegisterBot {
       if (!(await this.claim(eventKey, phone, intent + ' tap'))) continue;
       this.say('tap "' + body + '" from ' + phone + ' -> ' + intent);
       try {
-        if (intent === 'paynow') await this.sendPlans(s, phone, eventKey);
+        // Which business answers: an explicit Rent / Pondy Property choice sets it;
+        // anything generic goes to the business the number last chose.
+        let brand;
+        if (PP_INTENTS.has(intent)) { brand = 'pp'; await setBrand(phone, 'pp'); }
+        else if (RENT_INTENTS.has(intent)) { brand = 'rent'; await setBrand(phone, 'rent'); }
+        else brand = await brandOf(phone);
+
+        if (intent === 'brand_job') {
+          // Pondy Job on WhatsApp is not built yet: say so, and offer the other two.
+          await this.sendRaw(s, phone, buttonsPayload(phone,
+            '💼 *Pondy Job* on WhatsApp is coming soon 🙏\n\nமற்ற சேவைகள் 👇',
+            [{ id: 'brand_rent', title: 'Rent Pondy' }, { id: 'brand_pp', title: 'Pondy Property' }]), eventKey);
+        }
+        else if (intent === 'stop') await this.doStop(s, phone, eventKey, brand);
+        else if (BRAND_CHOOSER && (intent === 'greet' || (intent === 'other' && !(await SgBrand.exists({ phone: U.key91(phone) })))))
+          await this.sendWelcome(s, phone, eventKey, intent === 'greet' ? GREET_COOLDOWN_MIN : OTHER_COOLDOWN_MIN, intent === 'greet', 'chooser');
+        else if (intent === 'greet' || intent === 'other')
+          await this.sendWelcome(s, phone, eventKey, intent === 'greet' ? GREET_COOLDOWN_MIN : OTHER_COOLDOWN_MIN, intent === 'greet', brand);
+        else if (brand === 'pp') await pp.tap(this, s, phone, intent, eventKey);
+        else if (intent === 'brand_rent') await this.sendWelcome(s, phone, eventKey, 0, true, 'rent');
+        else if (intent === 'paynow') await this.sendPlans(s, phone, eventKey);
+        else if (intent === 'points') await this.sendPoints(s, phone, eventKey);
         else if (intent === 'photos') await this.sendPhotoLink(s, phone, eventKey);
-        else if (intent === 'greet') await this.sendWelcome(s, phone, eventKey, GREET_COOLDOWN_MIN, true);
-        else if (intent === 'other') await this.sendWelcome(s, phone, eventKey, OTHER_COOLDOWN_MIN, false);
-        else if (intent === 'stop') await this.doStop(s, phone, eventKey);
         else if (intent === 'more') await this.sendRaw(s, phone, moreMenuPayload(phone), eventKey);
         else if (intent === 'fill_owner') await this.sendFillOwner(s, phone, eventKey);
         else if (intent === 'fill_tenant') await this.sendFillTenant(s, phone, eventKey);
         else if (intent === 'matched') await this.sendMatched(s, phone, eventKey);
-        else if (intent === 'app') await this.sendRaw(s, phone, planCardPayload(phone, '📲 Rent Pondy app',
-          '*📲 Rent Pondy app*\nSearch homes, list your property and get owner contacts — all in the app.', APP_URL, 'Download app'), eventKey);
-        else if (intent === 'web') await this.sendRaw(s, phone, planCardPayload(phone, '🌐 rentpondy.com',
-          '*🌐 rentpondy.com*\nBrowse every rental home in Pondicherry on our website.', SITE_URL, 'Visit website'), eventKey);
+        else if (intent === 'app') {
+          if (await this.sendRaw(s, phone, planCardPayload(phone, '📲 Rent Pondy app',
+            '*📲 Rent Pondy app*\nSearch homes, list your property and get owner contacts — all in the app.', APP_URL, 'Download app'), eventKey))
+            await this.sendMore(s, phone, eventKey);
+        }
+        else if (intent === 'web') {
+          if (await this.sendRaw(s, phone, planCardPayload(phone, '🌐 rentpondy.com',
+            '*🌐 rentpondy.com*\nBrowse every rental home in Pondicherry on our website.', SITE_URL, 'Visit website'), eventKey))
+            await this.sendMore(s, phone, eventKey);
+        }
         else await this.sendRaw(s, phone, flowPayload(phone, intent), eventKey);
       } catch (e) {
         this.say('  answer failed: ' + e.message);
@@ -464,6 +557,21 @@ class RegisterBot {
 
   /** A plain text reply. */
   text(phone, body) { return { messaging_product: 'whatsapp', to: phone, type: 'text', text: { body } }; }
+
+  /** Every bot answer: the text with up to 3 relevant reply buttons, then the
+   *  "More options" menu (owner, 1 Dec 2026). opts.more === false skips the menu. */
+  async reply(s, phone, text, buttons, eventKey, opts) {
+    const ok = await this.sendRaw(s, phone, buttonsPayload(phone, text, buttons), eventKey);
+    if (ok && !(opts && opts.more === false)) await this.sendMore(s, phone, eventKey);
+    return ok;
+  }
+
+  /** The "More options" menu as its own message, once per answered event. */
+  async sendMore(s, phone, eventKey) {
+    const key = eventKey + ':more';
+    if (await this.claim(key, phone, 'more options menu')) return this.sendRaw(s, phone, moreMenuPayload(phone), key);
+    return false;
+  }
 
   /** "Owner: missing details" -> the owner form again; the answers UPDATE their
    *  latest WhatsApp listing (flow_token ownerfix-<rentId>) instead of adding one. */
@@ -478,7 +586,8 @@ class RegisterBot {
     }
     const miss = missingOf(listing, OWNER_REQUIRED);
     if (!miss.length) {
-      await this.sendRaw(s, phone, this.text(phone, '✅ Your property (ID: ' + listing.rentId + ') has all the required details. Type *photos* to add photos. — Rent Pondy'), eventKey);
+      await this.reply(s, phone, '✅ Your property (ID: ' + listing.rentId + ') has all the required details. — Rent Pondy',
+        listing.status === 'active' ? [BTN.photos] : [BTN.photos, BTN.payNow], eventKey);
       return;
     }
     await this.sendRaw(s, phone, flowPayload(phone, 'owner', 'ownerfix-' + listing.rentId,
@@ -498,7 +607,8 @@ class RegisterBot {
     }
     const miss = missingOf(req, TENANT_REQUIRED);
     if (!miss.length) {
-      await this.sendRaw(s, phone, this.text(phone, '✅ Your rental request (ID: ' + req.Ra_Id + ') has all the required details. Tap *More* → *Matched properties* to see homes. — Rent Pondy'), eventKey);
+      await this.reply(s, phone, '✅ Your rental request (ID: ' + req.Ra_Id + ') has all the required details. — Rent Pondy',
+        [BTN.matched, BTN.payNow], eventKey);
       return;
     }
     await this.sendRaw(s, phone, flowPayload(phone, 'tenant', 'tenantfix-' + req.Ra_Id,
@@ -533,8 +643,8 @@ class RegisterBot {
     if (!rows.length) { rows = await pick({}); near = !!req.area; }
 
     if (!rows.length) {
-      await this.sendRaw(s, phone, this.text(phone, '🔍 No live homes match your request (ID: ' + req.Ra_Id +
-        ') right now. We will let you know as soon as one is listed. — Rent Pondy'), eventKey);
+      await this.reply(s, phone, '🔍 No live homes match your request (ID: ' + req.Ra_Id +
+        ') right now. We will let you know as soon as one is listed. — Rent Pondy', [BTN.fixTenant, BTN.payNow], eventKey);
       return;
     }
     const line = (p, i) => {
@@ -544,14 +654,20 @@ class RegisterBot {
       return (i + 1) + '. *' + bhk + (p.propertyType || 'Home') + '* — ' + rent + (where ? '\n📍 ' + where : '') +
         '\n' + SITE_URL + '/property/' + p.rentId;
     };
-    await this.sendRaw(s, phone, this.text(phone,
-      '🔍 Homes matching your request (ID: ' + req.Ra_Id + ')' + (near ? ' — none in ' + req.area + ' yet, so here are the closest:' : ':') +
-      '\n\n' + rows.map(line).join('\n\n') + '\n\nType *more* for more options. — Rent Pondy'), eventKey);
+    // A button message's text holds at most 1024 characters: drop homes from the
+    // end until it fits.
+    const head = '🔍 Homes matching your request (ID: ' + req.Ra_Id + ')' + (near ? ' — none in ' + req.area + ' yet, so here are the closest:' : ':');
+    let body = '';
+    for (let n = rows.length; n >= 1; n--) {
+      body = head + '\n\n' + rows.slice(0, n).map(line).join('\n\n') + '\n\n— Rent Pondy';
+      if (body.length <= 1000) break;
+    }
+    await this.reply(s, phone, body, [BTN.fixTenant, BTN.payNow, BTN.points], eventKey);
   }
 
   /** "Hi" / any text -> the Owner / Tenant / More buttons. cooldownMin 0 = always
    *  answer (explicit greetings); free text waits OTHER_COOLDOWN_MIN between menus. */
-  async sendWelcome(s, phone, eventKey, cooldownMin, explicit) {
+  async sendWelcome(s, phone, eventKey, cooldownMin, explicit, brand) {
     // A greeting from a number that opted out means they want us back.
     if (explicit && await blocks.isBlocked(phone)) { await blocks.unblock(phone); this.say('  ' + phone + ' unblocked (said hi)'); }
     const wait = Number(cooldownMin) || 0;
@@ -565,6 +681,9 @@ class RegisterBot {
     // refId 'greet' marks a welcome that went out — what the cooldown above counts.
     // (detail keeps SmartGrowth's reply, written by sendRaw.)
     try { await SgSendLog.updateOne({ eventKey }, { $set: { refId: 'greet' } }); } catch (_) {}
+    // The shared number: the 3-business chooser, or Pondy Property's own welcome.
+    if (brand === 'chooser') { await this.sendRaw(s, phone, brandChooserPayload(phone), eventKey); return; }
+    if (brand === 'pp') { await pp.sendWelcome(this, s, phone, eventKey); return; }
     // Two messages, back to back: [Owner] [Tenant] buttons, then the More options menu.
     if (await this.sendRaw(s, phone, welcomePayload(phone), eventKey)) {
       const moreKey = eventKey + ':more';
@@ -574,9 +693,10 @@ class RegisterBot {
 
   /** "stop" / "unsubscribe" / "block": confirm once, then block the number for
    *  every SmartGrowth sender (sg_blocks). Saying "hi" later unblocks it. */
-  async doStop(s, phone, eventKey) {
+  async doStop(s, phone, eventKey, brand) {
+    const name = brand === 'pp' ? 'Pondy Property' : 'Rent Pondy';
     await this.sendRaw(s, phone, this.text(phone,
-      'சரி 🙏 இனி உங்களுக்கு Rent Pondy messages அனுப்ப மாட்டோம்.\n\nமீண்டும் வேண்டுமென்றால் *hi* என்று அனுப்புங்கள். — Rent Pondy'), eventKey);
+      'சரி 🙏 இனி உங்களுக்கு ' + name + ' messages அனுப்ப மாட்டோம்.\n\nமீண்டும் வேண்டுமென்றால் *hi* என்று அனுப்புங்கள். — ' + name), eventKey);
     await blocks.block(phone, 'whatsapp', 'typed stop (register bot)', 'WhatsApp');
     this.say('  ' + phone + ' blocked (asked to stop)');
   }
@@ -586,8 +706,8 @@ class RegisterBot {
     const reg = await SgRegister.findOne({ phone: U.key91(phone), intent: 'owner', rentId: { $ne: '' } })
       .sort({ createdAt: -1 }).lean();
     if (!reg) {
-      await this.sendRaw(s, phone, { messaging_product: 'whatsapp', to: phone, type: 'text',
-        text: { body: 'Please tap *Owner* and fill the form first — then you can add photos of your property here. — Rent Pondy' } }, eventKey);
+      await this.reply(s, phone, 'Please tap *Owner* and fill the form first — then you can add photos of your property here. — Rent Pondy',
+        [BTN.owner], eventKey);
       return;
     }
     let ref = reg.photoRef;
@@ -595,7 +715,48 @@ class RegisterBot {
       ref = crypto.randomBytes(16).toString('hex');
       await SgRegister.updateOne({ _id: reg._id }, { $set: { photoRef: ref } });
     }
-    await this.sendRaw(s, phone, photoCardPayload(phone, reg.rentId, ref, ''), eventKey);
+    if (await this.sendRaw(s, phone, photoCardPayload(phone, reg.rentId, ref, ''), eventKey)) await this.sendMore(s, phone, eventKey);
+  }
+
+  /** "Buy points" -> one card per ACTIVE points pack, as the app's Points page
+   *  lists them. No registration needed: points belong to the phone number. */
+  async sendPoints(s, phone, eventKey) {
+    const { PointsPlan, PointsBalance } = require('../../Points/PointsModel');
+    const rows = await PointsPlan.find({ status: 'active' }).sort({ sortOrder: 1, price: 1, createdAt: -1 }).lean();
+    const packs = rows.filter((p) => Number(p.price) > 0 && Number(p.points) > 0);
+    if (!packs.length) {
+      await this.reply(s, phone, 'Points packs are not available right now. Please try again later. — Rent Pondy',
+        [BTN.matched], eventKey);
+      return;
+    }
+    let balance = 0;
+    try {
+      const bal = await PointsBalance.findOne({ phoneNumber: U.key10(phone) }).select('balance').lean();
+      balance = (bal && Number(bal.balance)) || 0;
+    } catch (_) {}
+    const reg = await SgRegister.findOne({ phone: U.key91(phone) }).sort({ createdAt: -1 }).lean();
+    const name = String((reg && reg.form && (reg.form.tenant_name || reg.form.owner_name)) || '').trim();
+
+    await this.sendRaw(s, phone, this.text(phone,
+      '🪙 *Rent Pondy points* — use them in the Rent Pondy app to see owner contact numbers.\n\n' +
+      'Your balance: *' + balance.toLocaleString('en-IN') + ' points*\n\nChoose a pack 👇'), eventKey);
+    for (const p of packs) {
+      const ref = crypto.randomBytes(16).toString('hex');
+      await SgWaPay.create({
+        ref, phone: U.key91(phone), intent: 'points', planId: String(p._id), planName: String(p.name || 'Points'),
+        amount: String(Number(p.price)), points: Number(p.points), name,
+      });
+      const cardKey = eventKey + ':points:' + p._id;
+      await this.claim(cardKey, phone, 'points card ' + p.name);
+      const line = '🪙 ' + Number(p.points).toLocaleString('en-IN') + ' points' +
+        (Number(p.durationDays) > 0 ? '  ·  🗓 ' + p.durationDays + ' days' : '') +
+        (p.description ? '\n' + String(p.description).slice(0, 200) : '');
+      await this.sendRaw(s, phone,
+        planCardPayload(phone, p.name, '*' + p.name + '* — ' + rupees(p.price) + '\n' + line, PAY_BASE + '/wa-pay/' + ref),
+        cardKey);
+    }
+    await this.sendMore(s, phone, eventKey);
+    this.say('  points packs sent to ' + phone + ': ' + packs.map((p) => p.name).join(', '));
   }
 
   /** "Pay now" -> one card per active plan of the person's latest registration. */
@@ -606,8 +767,8 @@ class RegisterBot {
     }).sort({ createdAt: -1 }).lean();
 
     if (!reg) {
-      await this.sendRaw(s, phone, { messaging_product: 'whatsapp', to: phone, type: 'text',
-        text: { body: 'Please tap *Owner* or *Tenant* and fill the form first — then you can choose a plan here. — Rent Pondy' } }, eventKey);
+      await this.reply(s, phone, 'Please tap *Owner* or *Tenant* and fill the form first — then you can choose a plan here. — Rent Pondy',
+        [BTN.owner, BTN.tenant], eventKey);
       return;
     }
 
@@ -620,8 +781,8 @@ class RegisterBot {
       const AddModel = require('../../AddModel');
       const listing = await AddModel.findOne({ rentId }).select('status').lean();
       if (listing && listing.status === 'active') {
-        await this.sendRaw(s, phone, { messaging_product: 'whatsapp', to: phone, type: 'text',
-          text: { body: '✅ Your property (ID: ' + rentId + ') is already live on Rent Pondy. — Rent Pondy' } }, eventKey);
+        await this.reply(s, phone, '✅ Your property (ID: ' + rentId + ') is already live on Rent Pondy. — Rent Pondy',
+          [BTN.photos, BTN.fixOwner], eventKey);
         return;
       }
     }
@@ -646,8 +807,8 @@ class RegisterBot {
     plans = plans.filter((p) => p.amount > 0).sort((a, b) => a.amount - b.amount);
 
     if (!plans.length) {
-      await this.sendRaw(s, phone, { messaging_product: 'whatsapp', to: phone, type: 'text',
-        text: { body: 'Our team will share the plan details with you shortly. — Rent Pondy' } }, eventKey);
+      await this.reply(s, phone, 'Our team will share the plan details with you shortly. — Rent Pondy',
+        owner ? [BTN.photos, BTN.fixOwner] : [BTN.matched, BTN.fixTenant], eventKey);
       return;
     }
 
@@ -671,6 +832,7 @@ class RegisterBot {
           PAY_BASE + '/wa-pay/' + ref),
         cardKey);
     }
+    await this.sendMore(s, phone, eventKey);
     this.say('  plans sent to ' + phone + ' (' + reg.intent + '): ' + plans.map((p) => p.name).join(', '));
   }
 
@@ -695,6 +857,16 @@ class RegisterBot {
       if (!(await this.claim(eventKey, phone, 'form submission'))) continue;
 
       const token = String(f.flowToken || f.flow_token || form.flow_token || '');
+
+      // A Pondy Property Seller / Buyer form (checked first: the seller form also
+      // has owner_name) — handled entirely by Pondy Property's backend.
+      if (pp.isPpForm(form, token)) {
+        await setBrand(phone, 'pp');
+        try { await pp.submission(this, s, phone, form, token, wamid, eventKey); }
+        catch (e) { this.say('  pp form failed: ' + e.message); await this.mark(eventKey, 'failed', e.message); }
+        continue;
+      }
+
       const intent = intentOfForm(form, token);
 
       // A "missing details" form (More menu) UPDATES the record it was sent for.
@@ -724,7 +896,6 @@ class RegisterBot {
       } catch (e) { this.say('  save failed: ' + e.message); }
 
       // Acknowledge inside the open 24h window, with the "Pay now" button.
-      let payload;
       if (intent === 'owner' && rentId) {
         // First the photo link (photos picked inside the form cannot be fetched),
         // then the "Pay now" button as its own message.
@@ -732,16 +903,17 @@ class RegisterBot {
           '✅ Thank you! Your property is now listed on Rent Pondy (ID: ' + rentId + ').'), eventKey);
         const payKey = eventKey + ':pay';
         await this.claim(payKey, phone, 'pay now prompt');
-        await this.sendRaw(s, phone, payNowPayload(phone, 'To make your property live for tenants, choose a plan — tap *Pay now* 👇'), payKey);
+        await this.reply(s, phone, 'To make your property live for tenants, choose a plan — tap *Pay now* 👇',
+          [BTN.payNow, BTN.fixOwner], payKey);
         this.say('form from ' + phone + ' (owner) -> listing #' + rentId + ' saved + photo link + pay now');
         continue;
       } else if (intent === 'tenant' && raId) {
-        payload = payNowPayload(phone, '✅ Thank you! We have noted what you are looking for (Request ID: ' + raId + ').\n\nTo get matching homes and our team\'s help, choose a plan — tap *Pay now* 👇');
+        await this.reply(s, phone, '✅ Thank you! We have noted what you are looking for (Request ID: ' + raId + ').\n\nTo get matching homes and our team\'s help, choose a plan — tap *Pay now* 👇',
+          [BTN.payNow, BTN.matched, BTN.fixTenant], eventKey);
       } else {
-        payload = { messaging_product: 'whatsapp', to: phone, type: 'text',
-          text: { body: '✅ Thank you! We have received your details. Our team will get in touch. — Rent Pondy' } };
+        await this.reply(s, phone, '✅ Thank you! We have received your details. Our team will get in touch. — Rent Pondy',
+          [BTN.owner, BTN.tenant], eventKey);
       }
-      await this.sendRaw(s, phone, payload, eventKey);
       this.say('form from ' + phone + ' (' + intent + ')' + (rentId ? ' -> listing #' + rentId : '') + (raId ? ' -> requirement #' + raId : '') + ' saved + acked');
     }
   }
@@ -814,7 +986,8 @@ class RegisterBot {
     const rec = await Model.findOne(key).lean();
     const what = owner ? 'property (ID: ' + id + ')' : 'rental request (ID: ' + id + ')';
     if (!rec || U.key10(rec.phoneNumber) !== U.key10(phone)) {
-      await this.sendRaw(s, phone, this.text(phone, 'We could not find that ' + (owner ? 'property' : 'request') + ' on your number. Type *more* for options. — Rent Pondy'), eventKey);
+      await this.reply(s, phone, 'We could not find that ' + (owner ? 'property' : 'request') + ' on your number. — Rent Pondy',
+        [BTN.owner, BTN.tenant], eventKey);
       return;
     }
     const set = owner ? ownerProvided(form) : tenantProvided(form);
@@ -830,11 +1003,24 @@ class RegisterBot {
       });
     } catch (e) { this.say('  save failed: ' + e.message); }
     const n = Object.keys(set).length;
+    const fix = owner ? BTN.fixOwner : BTN.fixTenant;
+    // Nothing filled in (the form came back empty, e.g. 5085 on 1 Dec): say so
+    // plainly instead of "0 details saved", and offer the form again.
+    if (!n) {
+      await this.reply(s, phone, 'No details were filled in, so nothing changed on your ' + what + '.' +
+        (miss.length ? '\n\nStill missing: ' + miss.join(', ') + '.' : '') +
+        '\n\nTap *' + fix.title + '* to try again. — Rent Pondy', [fix], eventKey);
+      this.say('fix form from ' + phone + ' -> ' + what + ' came back empty');
+      return;
+    }
+    const live = owner && after && after.status === 'active';
     const body = '✅ Updated your ' + what + ' — ' + n + ' detail' + (n === 1 ? '' : 's') + ' saved.' +
-      (miss.length ? '\n\nStill missing: ' + miss.join(', ') + '.\nTap *More* → *' + (owner ? 'Owner' : 'Tenant') + ': missing details* any time.'
-                   : '\n\nAll the required details are complete. 🎉') +
-      (owner ? '\n\nType *photos* to add photos.' : '\n\nType *more* → *Matched properties* to see homes.') + ' — Rent Pondy';
-    await this.sendRaw(s, phone, this.text(phone, body), eventKey);
+      (miss.length ? '\n\nStill missing: ' + miss.join(', ') + '.' : '\n\nAll the required details are complete. 🎉') +
+      ' — Rent Pondy';
+    const buttons = owner
+      ? [miss.length ? BTN.fixOwner : null, BTN.photos, live ? null : BTN.payNow]
+      : [miss.length ? BTN.fixTenant : null, BTN.matched, BTN.payNow];
+    await this.reply(s, phone, body, buttons, eventKey);
     this.say('fix form from ' + phone + ' -> ' + what + ' updated (' + n + ' fields), still missing ' + miss.length);
   }
 
@@ -853,12 +1039,38 @@ class RegisterBot {
     if (!links.length) return;
     const PaymentPayU = require('../../PayU/PayUModel');
     const PaymentPayUBuyer = require('../../PayuBuyer/PayuBuyerModel');
+    const { PointsPayU } = require('../../Points/PointsModel');
 
     for (const p of links) {
       const owner = p.intent === 'owner';
-      const Model = owner ? PaymentPayU : PaymentPayUBuyer;
+      const isPoints = p.intent === 'points';
+      const Model = isPoints ? PointsPayU : (owner ? PaymentPayU : PaymentPayUBuyer);
       const pay = await Model.findOne({ txnid: p.txnid }).lean();
       if (!pay) continue;
+
+      if (isPoints) {
+        const st = String(pay.payustatususer || '');
+        if (st !== 'paid' && st !== 'pay failed') continue;
+        let balance = null;
+        if (st === 'paid') {
+          // PayU's callback credits the points; give it a minute, then make sure
+          // it happened (same idempotency key as the app: phone + mihpayid/txnid).
+          if (Date.now() - new Date(pay.updatedAt || 0).getTime() < 60000) continue;
+          balance = await this.ensurePointsCredited(pay);
+        }
+        const key = 'reg:pay:' + p.txnid;
+        await SgWaPay.updateOne({ _id: p._id }, { $set: { result: st, notified: true } });
+        if (!(await this.claim(key, p.phone, 'points payment ' + st))) continue;
+        const amt = rupees(p.amount);
+        const text = st === 'paid'
+          ? '✅ Payment received — ' + p.planName + ' (' + amt + ').\n\n🪙 ' + Number(p.points || pay.points || 0).toLocaleString('en-IN') +
+            ' points added to your Rent Pondy account' + (balance !== null ? ' — balance now *' + balance.toLocaleString('en-IN') + ' points*' : '') +
+            '.\n\nUse them in the Rent Pondy app to see owner contact numbers. — Rent Pondy'
+          : '❌ Your payment for ' + p.planName + ' (' + amt + ') did not go through.\n\nNo money was taken. Tap *Buy points* to try again. — Rent Pondy';
+        await this.reply(s, p.phone, text, st === 'paid' ? [BTN.matched] : [BTN.points], key);
+        this.say('points payment ' + st + ' for ' + p.phone + ' (' + p.planName + ') -> confirmation sent');
+        continue;
+      }
 
       if (!owner && (pay.Ra_Id === null || pay.Ra_Id === undefined || !pay.planName)) {
         await Model.updateOne({ txnid: p.txnid }, { $set: { Ra_Id: p.raId, planName: p.planName } });
@@ -879,11 +1091,42 @@ class RegisterBot {
           ? '✅ Payment received — ' + p.planName + ' (' + amt + ').\n\nYour property (ID: ' + p.rentId + ') is now live on Rent Pondy. 🎉 — Rent Pondy'
           : '✅ Payment received — ' + p.planName + ' (' + amt + ').\n\nOur team will start sending you matching homes (Request ID: ' + p.raId + '). — Rent Pondy';
       } else {
-        text = '❌ Your payment for ' + p.planName + ' (' + amt + ') did not go through.\n\nNo money was taken. Tap the same *Pay now* link again to retry, or reply *Pay now* for the plans. — Rent Pondy';
+        text = '❌ Your payment for ' + p.planName + ' (' + amt + ') did not go through.\n\nNo money was taken. Tap *Pay now* to try again. — Rent Pondy';
       }
-      await this.sendRaw(s, p.phone, { messaging_product: 'whatsapp', to: p.phone, type: 'text', text: { body: text } }, key);
+      const buttons = st === 'paid'
+        ? (owner ? [BTN.photos, BTN.fixOwner] : [BTN.matched, BTN.fixTenant])
+        : [BTN.payNow];
+      await this.reply(s, p.phone, text, buttons, key);
       this.say('payment ' + st + ' for ' + p.phone + ' (' + p.intent + ', ' + p.planName + ') -> confirmation sent');
     }
+  }
+
+  /** A paid points row -> the person's balance, crediting it if PayU's callback
+   *  did not (crashed / never arrived). Same rules as the app's creditPointsOnce:
+   *  10-digit phone, one 'credit' transaction per txnId (mihpayid || txnid). */
+  async ensurePointsCredited(pay) {
+    const { PointsBalance, PointsTransaction } = require('../../Points/PointsModel');
+    const phone = U.key10(pay.phone);
+    const pts = Number(pay.points) || 0;
+    if (!phone) return null;
+    const txnId = pay.mihpayid || pay.txnid;
+    const done = await PointsTransaction.findOne({ phoneNumber: phone, type: 'credit', txnId: { $in: [pay.mihpayid, pay.txnid].filter(Boolean) } }).lean();
+    if (!done && pts > 0) {
+      const updated = await PointsBalance.findOneAndUpdate(
+        { phoneNumber: phone },
+        { $inc: { balance: pts, totalEarned: pts, totalPaid: Number(pay.amount) || 0 },
+          $set: { lastActivityAt: new Date() }, $setOnInsert: { phoneNumber: phone } },
+        { new: true, upsert: true, setDefaultsOnInsert: true });
+      await PointsTransaction.create({
+        phoneNumber: phone, type: 'credit', points: pts, balanceAfter: updated.balance,
+        planId: pay.planId || null, planName: pay.planName || null, reason: 'purchase',
+        note: 'WhatsApp points payment (credited by the register bot)', txnId, amount: Number(pay.amount) || null,
+      });
+      this.say('  credited ' + pts + ' points to ' + phone + ' (' + txnId + ') — the PayU callback had not');
+      return updated.balance;
+    }
+    const bal = await PointsBalance.findOne({ phoneNumber: phone }).select('balance').lean();
+    return bal ? Number(bal.balance) || 0 : null;
   }
 
   async run() {
@@ -893,6 +1136,10 @@ class RegisterBot {
     try { await this.handleTaps(s); } catch (e) { this.say('taps failed: ' + e.message); }
     try { await this.handleSubmissions(s); } catch (e) { this.say('submissions failed: ' + e.message); }
     try { await this.handlePayments(s); } catch (e) { this.say('payments failed: ' + e.message); }
+    // Pondy Property: payment results, "Finished" on the photo page, the app's Seller/Buyer choice.
+    if (String(process.env.WA_SALE_KEY || '').trim()) {
+      try { await pp.events(this, s, setBrand); } catch (e) { this.say('pp events failed: ' + e.message); }
+    }
     return this.sent;
   }
 }
@@ -914,11 +1161,47 @@ async function notifyPhotosDone(phone, rentId, count, ref) {
   const live = !!(listing && listing.status === 'active');
   const head = count > 0
     ? '✅ ' + count + ' photo' + (count === 1 ? '' : 's') + ' added to your property (ID: ' + rentId + ').'
-    : 'No photos added yet for your property (ID: ' + rentId + '). Type *photos* any time to add them.';
-  const payload = live
-    ? { messaging_product: 'whatsapp', to: phone, type: 'text', text: { body: head + '\n\nYour property is live on Rent Pondy. — Rent Pondy' } }
-    : payNowPayload(phone, head + '\n\nTo make it live for tenants, choose a plan — tap *Pay now* 👇');
-  return bot.sendRaw(s, phone, payload, key);
+    : 'No photos added yet for your property (ID: ' + rentId + ').';
+  return live
+    ? bot.reply(s, phone, head + '\n\nYour property is live on Rent Pondy. — Rent Pondy', [BTN.photos, BTN.fixOwner], key)
+    : bot.reply(s, phone, head + '\n\nTo make it live for tenants, choose a plan — tap *Pay now* 👇', [BTN.payNow, BTN.photos, BTN.fixOwner], key);
 }
 
-module.exports = { RegisterBot, classify, isFormBody, flowPayload, intentOfForm, budgetRange, notifyPhotosDone };
+/**
+ * The app's "Owner or Tenant?" choice (routes/userRole.js): send the matching
+ * approved template — its only button is "Owner" (or "Tenant"), and a tap on it
+ * runs that one flow here, like a tap on the welcome. The person has not written
+ * to us, so it MUST be a template. Template ids: SG_ROLE_OWNER_TEMPLATE_ID /
+ * SG_ROLE_TENANT_TEMPLATE_ID. At most once a day per number and role; a failed
+ * send (e.g. template still in review) releases its claim so a later choice retries.
+ */
+async function sendRoleTemplate(phone10, role) {
+  const tid = String((role === 'owner' ? process.env.SG_ROLE_OWNER_TEMPLATE_ID : process.env.SG_ROLE_TENANT_TEMPLATE_ID) || '').trim();
+  if (!tid) return { sent: false, reason: 'template not configured' };
+  const num = U.key91(phone10);
+  if (!/^91\d{10}$/.test(num)) return { sent: false, reason: 'bad number' };
+  if (await blocks.isBlocked(num)) return { sent: false, reason: 'number opted out' };
+  const s = await activeSettings();
+  if (!s.apiToken) return { sent: false, reason: 'no SmartGrowth token' };
+
+  const bot = new RegisterBot();
+  const key = 'reg:role:' + num + ':' + role + ':' + U.istToday();
+  if (!(await bot.claim(key, num, 'app chose ' + role))) return { sent: false, reason: 'already sent today' };
+  const r = await sg.request('POST', '/send/campaign', {
+    templateId: tid, apiCode: s.apiCode,
+    campaignName: 'approle' + role + U.istCompact().replace(/\D/g, ''),
+    phoneNumbers: [num],
+  }, 60, s);
+  const d = (r.data && typeof r.data === 'object') ? r.data : null;
+  const ok = sg.ok(r) && !(d && (d.error || d.errors || d.success === false));
+  const said = String(r.body || r.error || '').replace(/\s+/g, ' ').slice(0, 300);
+  if (ok) {
+    await bot.mark(key, 'sent', '[template ' + role + '] HTTP ' + r.code + ' ' + said);
+  } else {
+    try { await SgSendLog.deleteOne({ eventKey: key }); } catch (_) {}   // let a later choice retry
+    console.warn('[SmartGrowth] role template failed for ' + num + ': HTTP ' + r.code + ' ' + said);
+  }
+  return { sent: ok, reason: ok ? '' : ('HTTP ' + r.code + ' ' + said.slice(0, 120)) };
+}
+
+module.exports = { RegisterBot, classify, isFormBody, flowPayload, intentOfForm, budgetRange, notifyPhotosDone, sendRoleTemplate };

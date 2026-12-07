@@ -7,7 +7,8 @@
 // "Pay now" does — create the PayU payment row, hash it, post to PayU — and
 // uses the APP'S success / failure URLs, so a successful payment activates the
 // listing (owner, by rentId) or records the plan (tenant, by Ra_Id) through the
-// very same code as a payment made in the app.
+// very same code as a payment made in the app. A points pack (intent 'points')
+// goes through the app's points payment instead, which credits the wallet.
 //
 // The ref is random and the plan, amount and listing come from sg_wa_pay, never
 // from the URL — a link cannot be edited into a cheaper plan or someone else's
@@ -29,6 +30,9 @@ const SITE = 'https://rentpondy.com/PPC/PPC';
 const URLS = {
   owner:  { surl: SITE + '/payu/success',       furl: SITE + '/payu/failure' },
   tenant: { surl: SITE + '/payu/success-buyer', furl: SITE + '/payu/failure-buyer' },
+  // Points packs (owner, 7 Dec 2026: assistance plans and points are separate
+  // products): the app's own points callbacks, which credit the wallet.
+  points: { surl: SITE + '/payu/points-success', furl: SITE + '/payu/points-failure' },
 };
 
 const esc = (v) => String(v === undefined || v === null ? '' : v)
@@ -66,7 +70,9 @@ router.get('/wa-pay/:ref', async (req, res) => {
     if (!key || !salt) return message(res, 503, 'Payment unavailable', 'Online payment is not available right now. Our team will contact you.');
 
     const owner = p.intent === 'owner';
-    if (owner ? !p.rentId : !p.raId) return message(res, 400, 'Cannot start payment', 'This link is missing its registration. Please contact Rent Pondy.');
+    const points = p.intent === 'points';
+    if (points ? !(Number(p.points) > 0) : (owner ? !p.rentId : !p.raId))
+      return message(res, 400, 'Cannot start payment', 'This link is missing its registration. Please contact Rent Pondy.');
 
     // PayU txnid: unique, ≤ 25 chars.
     const txnid = ('WA' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex')).toUpperCase().slice(0, 25);
@@ -81,7 +87,16 @@ router.get('/wa-pay/:ref', async (req, res) => {
 
     // The same payment row the app's "Pay now" writes, so the admin payment
     // pages and the app's success handler see it exactly as an app payment.
-    if (owner) {
+    if (points) {
+      // The row the app's POST /payu/points-payment writes; /payu/points-success
+      // reads planId + points from it and credits PointsBalance (by 10-digit phone).
+      const { PointsPayU } = require('../../Points/PointsModel');
+      await PointsPayU.create({
+        txnid, status: 'process', amount, productinfo, firstname, email, phone,
+        payustatususer: 'pay now', planName: p.planName, planId: p.planId,
+        points: Number(p.points) || 0, payUdate: new Date().toISOString(),
+      });
+    } else if (owner) {
       const PaymentPayU = require('../../PayU/PayUModel');
       await PaymentPayU.create({
         txnid, status: 'process', amount, productinfo, firstname, email, phone,
@@ -96,10 +111,10 @@ router.get('/wa-pay/:ref', async (req, res) => {
     }
     await SgWaPay.updateOne({ _id: p._id }, { $set: { status: 'opened', txnid, openedAt: new Date() } });
 
-    const u = owner ? URLS.owner : URLS.tenant;
+    const u = points ? URLS.points : (owner ? URLS.owner : URLS.tenant);
     const fields = { key, txnid, amount, productinfo, firstname, email, phone, surl: u.surl, furl: u.furl, service_provider: 'payu_paisa', hash };
     const inputs = Object.entries(fields).map(([k, v]) => '<input type="hidden" name="' + esc(k) + '" value="' + esc(v) + '">').join('');
-    const what = owner ? 'Property ID ' + p.rentId : 'Request ID ' + p.raId;
+    const what = points ? Number(p.points).toLocaleString('en-IN') + ' points' : (owner ? 'Property ID ' + p.rentId : 'Request ID ' + p.raId);
 
     res.type('html').send(shell('Pay ' + p.planName,
       '<h1>' + esc(p.planName) + '</h1><p>' + esc(what) + '</p>' +

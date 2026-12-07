@@ -33,7 +33,7 @@ const scheduler = require('./scheduler');
 
 const router = express.Router();
 
-for (const r of ['send', 'chats', 'chatbots', 'templateBuilder', 'status', 'report', 'limits', 'media', 'actions', 'autobot', 'newuser', 'reminder', 'botReport', 'waPay', 'waPhotos'])
+for (const r of ['send', 'chats', 'chatbots', 'templateBuilder', 'status', 'report', 'limits', 'media', 'actions', 'autobot', 'newuser', 'reminder', 'botReport', 'waPay', 'waPhotos', 'userRole'])
   router.use(require('./routes/' + r));
 
 router.scheduler = scheduler;

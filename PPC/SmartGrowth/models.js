@@ -299,8 +299,9 @@ const RegisterSchema = new Schema({
 const WaPaySchema = new Schema({
   ref:      { type: String, unique: true },     // 32 hex chars
   phone:    { type: String, index: true },      // 91XXXXXXXXXX
-  intent:   String,                             // owner | tenant
+  intent:   String,                             // owner | tenant | points
   planId:   String,
+  points:   { type: Number, default: 0 },       // points packs: how many points the pack credits
   planName: String,
   amount:   String,                             // as PayU hashes it
   rentId:   { type: Number, default: null },    // owner -> AddModel.rentId
@@ -313,7 +314,16 @@ const WaPaySchema = new Schema({
   notified: { type: Boolean, default: false },  // WhatsApp confirmation sent
 }, { timestamps: true });
 
+// The shared WhatsApp number serves Rent Pondy, Pondy Property and Pondy Job
+// (owner, 2 Dec 2026): which business a number last chose, so "Pay now", "More
+// options", "hi"… are answered for THAT business only. No row = Rent Pondy.
+const BrandSchema = new Schema({
+  phone: { type: String, unique: true },        // 91XXXXXXXXXX
+  brand: { type: String, default: 'rent' },     // rent | pp | job
+}, { timestamps: true });
+
 module.exports = {
+  SgBrand:           model('SgBrand', BrandSchema, 'sg_brand'),
   SgSettings:        model('SgSettings', SettingsSchema, 'sg_settings'),
   SgCampaignLog:     model('SgCampaignLog', CampaignLogSchema, 'sg_campaign_logs'),
   SgChatLog:         model('SgChatLog', ChatLogSchema, 'sg_chat_logs'),
