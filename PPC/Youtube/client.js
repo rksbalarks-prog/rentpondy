@@ -304,6 +304,50 @@ function addToPlaylist(playlistId, videoId) {
   });
 }
 
+// ───────────────────────────── Live streaming ────────────────────────────────
+// Managing live broadcasts needs youtube.force-ssl, already in SCOPES, so the
+// connected channel can do this without a re-connect. liveCreate makes a
+// broadcast + an RTMP ingest and binds them; ffmpeg (see live.js) pushes to the
+// returned rtmp url. enableAutoStart/Stop => YouTube goes live when the stream
+// arrives and ends when it stops.
+async function liveCreate({ title, description, privacyStatus = 'public' } = {}) {
+  const t = (title || 'Rent Pondy — Live').slice(0, 95);
+  const startISO = new Date(Date.now() + 60000).toISOString();
+  const b = await api('POST', '/liveBroadcasts', {
+    params: { part: 'snippet,status,contentDetails' },
+    data: {
+      snippet: { title: t, description: description || '', scheduledStartTime: startISO },
+      status: { privacyStatus, selfDeclaredMadeForKids: false },
+      contentDetails: { enableAutoStart: true, enableAutoStop: true, enableDvr: true, latencyPreference: 'normal' },
+    },
+  });
+  const s = await api('POST', '/liveStreams', {
+    params: { part: 'snippet,cdn,contentDetails' },
+    data: {
+      snippet: { title: t },
+      cdn: { ingestionType: 'rtmp', resolution: '1080p', frameRate: '30fps' },
+      contentDetails: { isReusable: false },
+    },
+  });
+  await api('POST', '/liveBroadcasts/bind', { params: { id: b.id, part: 'id,contentDetails', streamId: s.id } });
+  const ing = (s.cdn && s.cdn.ingestionInfo) || {};
+  return {
+    broadcastId: b.id, streamId: s.id,
+    rtmpUrl: ing.ingestionAddress || '', streamName: ing.streamName || '',
+    watchUrl: 'https://youtu.be/' + b.id,
+  };
+}
+
+// status: 'testing' | 'live' | 'complete'
+function liveTransition(broadcastId, status) {
+  return api('POST', '/liveBroadcasts/transition', { params: { broadcastStatus: status, id: broadcastId, part: 'id,status' } });
+}
+
+async function liveInfo(broadcastId) {
+  const r = await api('GET', '/liveBroadcasts', { params: { part: 'status,contentDetails', id: broadcastId } });
+  return (r.items || [])[0] || null;
+}
+
 async function disconnect() {
   const d = await settingsDoc();
   const rt = d.refreshToken;
@@ -326,5 +370,6 @@ module.exports = {
   authUrl, exchangeCode, accessToken,
   fetchChannel, listVideos, listComments, replyComment, hideComment, disconnect,
   uploadVideo, setThumbnail, ensurePlaylist, addToPlaylist,
+  liveCreate, liveTransition, liveInfo,
   SCOPES,
 };

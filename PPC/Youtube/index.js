@@ -13,33 +13,44 @@
 //   POST /yt/comment/reply     reply to a comment
 //   POST /yt/comment/hide      hide a viewer's comment from the video
 //
-// Admin identity rides the x-admin-name header (the admin API has no session),
-// exactly like the SmartGrowth panel — used only to name who did what in yt_logs.
+// x-admin-name only names who did what in yt_logs. Access is decided by auth.js.
 //
 // Wiring, in server.js:
 //     import youtube from './Youtube/index.js';
 //     app.use('/PPC', youtube);
 
 const express = require('express');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const multer = require('multer');
 const yt = require('./client');
 const auto = require('./autoEngine');
+const metaApi = require('./meta');
+const social = require('./social');
+const live = require('./live');
+const auth = require('./auth');
 const { YtLog } = require('./models');
 
 const router = express.Router();
+
+// Owner's own-video upload lands in a temp folder; uploadManual takes it from
+// there (uploads to YouTube, then either reposts or deletes it). 600 MB cap.
+const manualUpload = multer({ dest: path.join(os.tmpdir(), 'yt_manual'), limits: { fileSize: 600 * 1024 * 1024 } });
 
 const ok   = (res, data = {}) => res.json({ status: 'success', ...data });
 const fail = (res, message, extra = {}) => res.json({ status: 'error', message, ...extra });
 const who  = (req) => String(req.headers['x-admin-name'] || '').slice(0, 80);
 
-// Admin key-guard for the AUTO routes (these can toggle posting / build files).
-// Enforced when YT_ADMIN_KEY is set in PPC/.env; the admin frontend sends it in
-// x-admin-key. Left open only if the key is not configured yet.
-const AUTO_KEY = process.env.YT_ADMIN_KEY || '';
-function requireKey(req, res, next) {
-  if (!AUTO_KEY) return next();
-  if (String(req.headers['x-admin-key'] || '') === AUTO_KEY) return next();
-  return res.status(403).json({ status: 'error', message: 'admin key required' });
-}
+// Every route below is locked (see auth.js) except the two that cannot be:
+// unlock itself, and Google's own return trip, which is checked by signed state.
+const OPEN = new Set(['POST /yt/unlock', 'GET /yt/oauth/callback', 'GET /meta/oauth/callback']);
+router.post('/yt/unlock', auth.unlock);
+router.use((req, res, next) => {
+  const mine = /^\/(yt|auto|meta|social|live)(\/|$)/i.test(req.path);
+  if (!mine || OPEN.has(req.method + ' ' + req.path)) return next();
+  return auth.requirePanel(req, res, next);
+});
 
 // The OAuth redirect URI must match EXACTLY what is registered in Google Cloud.
 // In production set YT_OAUTH_REDIRECT in PPC/.env; otherwise it is built from
@@ -90,7 +101,7 @@ router.get('/yt/auth-url', async (req, res) => {
     const d = await yt.settingsDoc();
     if (!yt.isConfigured(d)) return fail(res, 'Save your Google Client ID and Secret first.');
     const ret = String(req.query.return || '');
-    const state = Buffer.from(JSON.stringify({ r: ret, n: Date.now() })).toString('base64url');
+    const state = auth.sealState(ret);
     ok(res, { url: yt.authUrl(d, redirectUri(req), state) });
   } catch (e) { fail(res, e.message); }
 });
@@ -103,7 +114,9 @@ router.get('/yt/oauth/callback', async (req, res) => {
   let ret = '/';
   try {
     const { code, state, error } = req.query;
-    if (state) { try { ret = JSON.parse(Buffer.from(String(state), 'base64url').toString()).r || '/'; } catch (_) {} }
+    const back0 = auth.openState(state, req.get('host'));
+    if (!back0) return res.status(400).send('This sign-in link has expired. Go back to the YouTube page and press Connect again.');
+    ret = back0;
     if (error) return back(ret, 'yt=error&msg=' + encodeURIComponent(String(error)));
     if (!code) return back(ret, 'yt=error&msg=no_code');
     await yt.exchangeCode(String(code), redirectUri(req));
@@ -164,21 +177,21 @@ router.post('/yt/comment/hide', async (req, res) => {
 });
 
 // ───────────────────────────── AUTO engine (Shorts auto-publish) ─────────────
-// All guarded by requireKey. Everything ships OFF; nothing posts until the owner
+// All guarded by auth.js. Everything ships OFF; nothing posts until the owner
 // turns autoOn + shortsOn in this page AND re-connects for upload permission.
 
-router.get('/auto/config', requireKey, async (req, res) => {
+router.get('/auto/config', async (req, res) => {
   try { ok(res, { status: 'success', auto: await auto.status() }); }
   catch (e) { fail(res, e.message); }
 });
 
-router.post('/auto/settings', requireKey, async (req, res) => {
+router.post('/auto/settings', async (req, res) => {
   try { await auto.saveSettings(req.body || {}, who(req)); ok(res, { auto: await auto.status() }); }
   catch (e) { fail(res, e.message); }
 });
 
 // Dry build one Short now and return its public URL (NO upload, NO "shown" record).
-router.post('/auto/preview', requireKey, async (req, res) => {
+router.post('/auto/preview', async (req, res) => {
   try {
     const b = req.body || {};
     const over = {};
@@ -188,10 +201,20 @@ router.post('/auto/preview', requireKey, async (req, res) => {
     ok(res, r);
   } catch (e) { fail(res, e.message); }
 });
+router.post('/auto/evening-preview', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const over = {};
+    if ('voice' in b) over.voice = !!b.voice;
+    if ('music' in b) over.music = !!b.music;
+    const r = await auto.buildEveningPreview(parseInt(b.cards || 0, 10) || 0, over);
+    ok(res, r);
+  } catch (e) { fail(res, e.message); }
+});
 
 // Manually run one tick now (respects every switch; for the owner to test the
 // first real upload without waiting for the cron).
-router.post('/auto/run-once', requireKey, async (req, res) => {
+router.post('/auto/run-once', async (req, res) => {
   try {
     const dry = !!(req.body && req.body.dry);
     const r = await auto.run(dry);
@@ -200,9 +223,136 @@ router.post('/auto/run-once', requireKey, async (req, res) => {
   } catch (e) { fail(res, e.message); }
 });
 
-router.get('/auto/log', requireKey, async (req, res) => {
+router.get('/auto/log', async (req, res) => {
   try { ok(res, { items: await auto.recent(parseInt(req.query.n, 10) || 30) }); }
   catch (e) { fail(res, e.message); }
+});
+
+// Upload a video the owner picked themselves. Multipart: field "video" + title,
+// description, privacy (public|unlisted|private), asReel ("true" => vertical Short).
+router.post('/auto/upload', manualUpload.single('video'), async (req, res) => {
+  const f = req.file;
+  try {
+    if (!f) return fail(res, 'Choose a video file to upload.');
+    const b = req.body || {};
+    const r = await auto.uploadManual({
+      filePath: f.path, title: b.title, description: b.description, privacy: b.privacy,
+      asReel: b.asReel === 'true' || b.asReel === '1' || b.asReel === 'on',
+    });
+    await YtLog.create({ action: 'manual-upload', who: who(req), detail: r.uploaded + ' ' + (r.title || '') });
+    ok(res, { result: r });
+  } catch (e) {
+    if (f && f.path) { try { fs.unlinkSync(f.path); } catch (_) {} }
+    fail(res, e.message);
+  }
+});
+
+// ──────────────────── META (Facebook + Instagram repost) ─────────────────────
+// Every finished Short reposts as a Facebook Reel + Instagram Reel; evening
+// round-ups repost to Facebook only. Ships OFF — nothing posts until the owner
+// connects a Page/IG here AND turns fbOn/igOn on in the switches above.
+//
+//   GET  /meta/status          what is connected (no secrets, no tokens)
+//   POST /meta/settings         save Meta App id/secret + chosen Page id / IG id
+//   GET  /meta/auth-url         the Facebook login URL to send the owner to
+//   GET  /meta/oauth/callback   Facebook returns here -> store the Page token
+//   POST /meta/disconnect       forget the Page/IG tokens
+//   GET  /social/recent         the repost queue (status per target)
+//   POST /social/tick           drain the queue now (for testing)
+function metaRedirectUri(req) {
+  if (process.env.YT_META_REDIRECT) return process.env.YT_META_REDIRECT;
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0];
+  return `${proto}://${req.get('host')}/PPC/meta/oauth/callback`;
+}
+
+router.get('/meta/status', async (req, res) => {
+  try { ok(res, { meta: await metaApi.status(), redirectUri: metaRedirectUri(req) }); }
+  catch (e) { fail(res, e.message); }
+});
+
+router.post('/meta/settings', async (req, res) => {
+  try { await metaApi.saveSettings(req.body || {}); await YtLog.create({ action: 'meta-settings', who: who(req) }); ok(res, { meta: await metaApi.status() }); }
+  catch (e) { fail(res, e.message); }
+});
+
+router.get('/meta/auth-url', async (req, res) => {
+  try {
+    const d = await metaApi.doc();
+    if (!d.appId || !d.appSecret) return fail(res, 'Save the Meta App id and secret first.');
+    if (!d.wantPageId) return fail(res, 'Type the Facebook Page id first.');
+    const state = auth.sealState(String(req.query.return || ''));
+    ok(res, { url: metaApi.authUrl(d, metaRedirectUri(req), state) });
+  } catch (e) { fail(res, e.message); }
+});
+
+router.get('/meta/oauth/callback', async (req, res) => {
+  const back = (url, q) => { const u = url || '/'; return res.redirect(u + (u.includes('?') ? '&' : '?') + q); };
+  let ret = '/';
+  try {
+    const { code, state, error, error_description } = req.query;
+    const back0 = auth.openState(state, req.get('host'));
+    if (!back0) return res.status(400).send('This sign-in link has expired. Go back to the YouTube page and press Connect Facebook again.');
+    ret = back0;
+    if (error) return back(ret, 'fb=error&msg=' + encodeURIComponent(String(error_description || error)));
+    if (!code) return back(ret, 'fb=error&msg=no_code');
+    await metaApi.finishSignIn(String(code), metaRedirectUri(req));
+    await YtLog.create({ action: 'meta-connect', detail: 'Facebook/Instagram connected' });
+    return back(ret, 'fb=connected');
+  } catch (e) {
+    try { const d = await metaApi.doc(); d.lastError = e.message; await d.save(); } catch (_) {}
+    return back(ret, 'fb=error&msg=' + encodeURIComponent(e.message || 'failed'));
+  }
+});
+
+router.post('/meta/disconnect', async (req, res) => {
+  try { await metaApi.disconnect(); await YtLog.create({ action: 'meta-disconnect', who: who(req) }); ok(res, { meta: await metaApi.status() }); }
+  catch (e) { fail(res, e.message); }
+});
+
+router.get('/social/recent', async (req, res) => {
+  try { ok(res, { items: await social.recent(parseInt(req.query.n, 10) || 40) }); }
+  catch (e) { fail(res, e.message); }
+});
+
+router.post('/social/tick', async (req, res) => {
+  try { const d = await auto.getSettings(); await social.tick(d); ok(res, { items: await social.recent(40) }); }
+  catch (e) { fail(res, e.message); }
+});
+
+// ──────────────────── LIVE (YouTube Live + Facebook Live) ─────────────────────
+// Manual: the owner presses Go live; one montage of the day's homes loops to the
+// channel (and the Facebook Page if the mirror is on) until Stop or the safety
+// timer. One broadcast at a time. Ships OFF.
+//
+//   GET  /live/status     switch, window, whether a broadcast is on air, recent
+//   POST /live/settings   liveOn, fbMirror, durationMin, privacy
+//   POST /live/start      go live now  { title, description, fbMirror }
+//   POST /live/stop       end the current broadcast
+router.get('/live/status', async (req, res) => {
+  try { ok(res, { live: await live.status() }); }
+  catch (e) { fail(res, e.message); }
+});
+
+router.post('/live/settings', async (req, res) => {
+  try { await live.saveSettings(req.body || {}); await YtLog.create({ action: 'live-settings', who: who(req) }); ok(res, { live: await live.status() }); }
+  catch (e) { fail(res, e.message); }
+});
+
+router.post('/live/start', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const r = await live.startLive({ source: 'manual', title: b.title, description: b.description, fbMirror: 'fbMirror' in b ? !!b.fbMirror : undefined });
+    await YtLog.create({ action: 'live-start', who: who(req), detail: r.broadcastId });
+    ok(res, { result: r, live: await live.status() });
+  } catch (e) { fail(res, e.message); }
+});
+
+router.post('/live/stop', async (req, res) => {
+  try {
+    const r = await live.stopLive('manual');
+    await YtLog.create({ action: 'live-stop', who: who(req) });
+    ok(res, { result: r, live: await live.status() });
+  } catch (e) { fail(res, e.message); }
 });
 
 module.exports = router;

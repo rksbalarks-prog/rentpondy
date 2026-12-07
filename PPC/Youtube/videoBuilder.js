@@ -226,4 +226,119 @@ async function buildShort(items, opts = {}) {
   return { mp4, thumb, rentIds: items.map((x) => x.p.rentId) };
 }
 
-module.exports = { buildShort, lines, FONT, FONTB };
+// ── 16:9 horizontal card (1920x1080) for the evening round-up: blurred photo
+// backdrop, a white card, the photo on the left, labelled Type/Rent/Area on the
+// right, brand header + footer bands. Same privacy rules as the vertical card. ──
+async function cardH(work, photo, p, n, total, out, o, T, voiceMp3) {
+  const L = lines(p);
+  const f = {
+    hdr: tf(work, 'PROPERTY FOR RENT'), cnt: tf(work, n + ' / ' + total),
+    typeL: tf(work, 'Type'), typeV: tf(work, L.title),
+    rentL: tf(work, 'Rent'), rentV: tf(work, L.rent),
+    areaL: tf(work, 'Area'), areaV: tf(work, L.loc),
+    extra: L.extra ? tf(work, L.extra) : null,
+    foot: tf(work, o.site + '   |   Call: ' + o.office),
+  };
+  const draws = [
+    dt(f.hdr, { size: 46, color: 'white', x: 220, y: 156, bold: true }),
+    dt(f.cnt, { size: 38, color: 'white', x: 'w-text_w-120', y: 160, bold: true }),
+    dt(f.typeL, { size: 40, color: '#6B7280', x: 1030, y: 330, shadow: false }),
+    dt(f.typeV, { size: 56, color: '#111827', x: 1200, y: 320, bold: true, shadow: false }),
+    dt(f.rentL, { size: 40, color: '#6B7280', x: 1030, y: 462, shadow: false }),
+    dt(f.rentV, { size: 60, color: '#C62828', x: 1200, y: 452, bold: true, shadow: false }),
+    dt(f.areaL, { size: 40, color: '#6B7280', x: 1030, y: 594, shadow: false }),
+    dt(f.areaV, { size: 50, color: '#111827', x: 1200, y: 588, shadow: false }),
+    dt(f.foot, { size: 36, color: 'white', x: '(w-text_w)/2', y: 868, bold: true }),
+  ];
+  if (f.extra) draws.push(dt(f.extra, { size: 36, color: '#6B7280', x: 1030, y: 694, shadow: false }));
+  const vgraph = [
+    '[0:v]split=2[a][b]',
+    '[a]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,gblur=sigma=20,eq=brightness=-0.34:saturation=0.7[bg]',
+    `[b]scale=820:560:force_original_aspect_ratio=decrease,${watermark(o.site)},pad=820:560:(820-iw)/2:(560-ih)/2:white[ph]`,
+    '[1:v]scale=84:84[lg]',
+    `[bg]drawbox=x=80:y=128:w=1760:h=824:color=white@0.97:t=fill,drawbox=x=80:y=128:w=1760:h=112:color=${o.color}:t=fill,drawbox=x=80:y=840:w=1760:h=112:color=${o.color}:t=fill,drawbox=x=80:y=128:w=1760:h=824:color=0xD4D4D4:t=4[card]`,
+    '[card][ph]overlay=x=130:y=282[v1]',
+    '[v1][lg]overlay=x=108:y=144[v2]',
+    `[v2]${draws.join(',')},fade=t=in:st=0:d=0.4,fade=t=out:st=${(T - 0.4).toFixed(2)}:d=0.4,format=yuv420p,setsar=1[v]`,
+  ];
+  const args = ['-loop', '1', '-i', photo, '-i', o.logo];
+  let filter; let mapA;
+  if (voiceMp3) { args.push('-i', voiceMp3); filter = vgraph.join(';') + ';[2:a]volume=1.7,apad[aud]'; mapA = '[aud]'; }
+  else { args.push('-f', 'lavfi', '-t', T.toFixed(2), '-i', 'anullsrc=r=44100:cl=stereo'); filter = vgraph.join(';'); mapA = '2:a'; }
+  await ff([...args, '-filter_complex', filter, '-map', '[v]', '-map', mapA, '-t', T.toFixed(2), '-r', '25',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', out]);
+}
+
+// ── 16:9 closing card ──
+async function ctaH(work, out, o, T, voiceMp3) {
+  const f = { big: tf(work, o.ctaText || 'Find your next home'), site: tf(work, o.site), office: tf(work, 'Call ' + o.office) };
+  const draws = [
+    dt(f.big, { size: 78, x: '(w-text_w)/2', y: 430, bold: true }),
+    dt(f.site, { size: 62, x: '(w-text_w)/2', y: 560, bold: true }),
+    dt(f.office, { size: 50, x: '(w-text_w)/2', y: 662 }),
+  ].join(',');
+  const vgraph = ['[1:v]scale=360:360[lg]', '[0:v][lg]overlay=x=(W-w)/2:y=110[v1]',
+    `[v1]${draws},fade=t=in:st=0:d=0.4,format=yuv420p,setsar=1[v]`];
+  const args = ['-f', 'lavfi', '-t', T.toFixed(2), '-i', `color=c=${o.color}:s=1920x1080:r=25`, '-loop', '1', '-i', o.logo];
+  let filter; let mapA;
+  if (voiceMp3) { args.push('-i', voiceMp3); filter = vgraph.join(';') + ';[2:a]volume=1.7,apad[aud]'; mapA = '[aud]'; }
+  else { args.push('-f', 'lavfi', '-t', T.toFixed(2), '-i', 'anullsrc=r=44100:cl=stereo'); filter = vgraph.join(';'); mapA = '2:a'; }
+  await ff([...args, '-filter_complex', filter, '-map', '[v]', '-map', mapA, '-t', T.toFixed(2), '-r', '25',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', out]);
+}
+
+async function thumbH(photo, out, o) {
+  const graph = `scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(1280-iw)/2:(720-ih)/2:black,${watermark(o.site)}`;
+  await ff(['-i', photo, '-frames:v', '1', '-vf', graph, '-q:v', '3', out]);
+}
+
+/**
+ * Build a 16:9 evening round-up (1920x1080). Same item/opts shape as buildShort.
+ * Returns { mp4, thumb, rentIds }.
+ */
+async function buildEvening(items, opts = {}) {
+  const o = {
+    office: opts.office || '+91 81227 14364', color: opts.color || '0x16A34A',
+    logo: opts.logo || '/opt/pondy/rentpondy-api/brand/rentpondylogo.png',
+    site: opts.site || 'rentpondy.com', ctaText: opts.ctaText,
+  };
+  if (!items || items.length < 2) throw new Error('need at least 2 listings');
+  const voices = Array.isArray(opts.voices) ? opts.voices : null;
+  const ctaVoice = opts.ctaVoice || null;
+  const music = opts.musicMp3 || null;
+  const MINT = 3.5, MAXT = 8.0, PAD = 0.9;
+
+  const work = mkWork();
+  const clips = [];
+  for (let i = 0; i < items.length; i++) {
+    const out = path.join(work, 'e' + i + '.mp4');
+    const vmp3 = voices ? voices[i] : null;
+    let T = 4.5;
+    if (vmp3) { const vd = await durationOf(vmp3); T = Math.min(MAXT, Math.max(MINT, vd + PAD)); }
+    await cardH(work, items[i].ph, items[i].p, i + 1, items.length, out, o, T, vmp3);
+    clips.push(out);
+  }
+  const cta = path.join(work, 'ctae.mp4');
+  let Tcta = 4.0;
+  if (ctaVoice) { const vd = await durationOf(ctaVoice); Tcta = Math.min(MAXT, Math.max(3.0, vd + PAD)); }
+  await ctaH(work, cta, o, Tcta, ctaVoice);
+  clips.push(cta);
+
+  const outDir = opts.outDir || work;
+  fs.mkdirSync(outDir, { recursive: true });
+  const id = crypto.randomBytes(5).toString('hex');
+  const base = path.join(outDir, 'evening_' + id + (music ? '_nomusic' : '') + '.mp4');
+  await concat(clips, base);
+  let mp4 = base;
+  if (music) {
+    mp4 = path.join(outDir, 'evening_' + id + '.mp4');
+    await addMusicUnder(base, music, mp4);
+    try { fs.unlinkSync(base); } catch (_) {}
+  }
+  const thumb = path.join(outDir, 'evening_' + id + '.jpg');
+  await thumbH(items[0].ph, thumb, o);
+  if (path.resolve(outDir) !== path.resolve(work)) { try { fs.rmSync(work, { recursive: true, force: true }); } catch (_) {} }
+  return { mp4, thumb, rentIds: items.map((x) => x.p.rentId) };
+}
+
+module.exports = { buildShort, buildEvening, lines, FONT, FONTB };

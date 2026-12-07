@@ -16,6 +16,7 @@ const { YtAutoSettings, YtAutoShown, YtVideoQueue } = require('./autoModels');
 const { YtLog } = require('./models');
 const AddModel = require('../AddModel');
 const tts = require('./tts');
+const social = require('./social');
 
 const APP = path.resolve(__dirname, '..');            // /opt/pondy/rentpondy-api (live) or repo PPC/
 const UPLOADS = path.join(APP, 'uploads');
@@ -104,6 +105,16 @@ function seo(items, o) {
   return { title, description: desc, tags };
 }
 
+function eveningSeo(items, o) {
+  const areas = [...new Set(items.map((x) => x.p.area).filter(ok))].slice(0, 5);
+  const where = areas.length ? areas.join(', ') : 'Puducherry';
+  const title = `Evening round-up — homes for rent in ${where} | ${o.siteText}`.slice(0, 95);
+  const body = items.map((x) => { const L = builder.lines(x.p); return `• ${L.title} — ${L.rent} — ${L.loc}`; }).join('\n');
+  const desc = `Today's rental round-up in Puducherry.\n\n${body}\n\n📞 Call / WhatsApp: ${o.officePhone}\n🌐 ${o.siteText}\n\n#rentpondy #houseforrent #puducherry #pondicherry #rental`;
+  const tags = ['rent pondy', 'house for rent pondicherry', 'rental round up', 'puducherry', 'pondicherry', ...areas.map((a) => a.toLowerCase())];
+  return { title, description: desc, tags };
+}
+
 function opts(d) {
   return { office: d.officePhone, color: d.brandColor, logo: d.logoPath, site: d.siteText };
 }
@@ -170,6 +181,86 @@ async function buildPreview(count, over = {}) {
   };
 }
 
+// On-demand DRY build of the 16:9 evening round-up (no upload, no "shown").
+async function buildEveningPreview(count, over = {}) {
+  const d = await getSettings();
+  const n = Math.min(14, Math.max(3, count || (d.cardsPerShort + 4)));
+  const items = await pickListings(n);
+  if (items.length < 3) throw new Error('Not enough fresh listings with photos right now (got ' + items.length + ').');
+  const av = await audioFor(items, d, over);
+  const { mp4, thumb } = await builder.buildEvening(items, { ...opts(d), outDir: UPLOADS, voices: av.voices, ctaVoice: av.ctaVoice, musicMp3: av.musicMp3 });
+  const name = path.basename(mp4), tname = path.basename(thumb);
+  await log('evening-preview', 'built ' + items.map((x) => '#' + x.p.rentId).join(' '));
+  return { cards: items.length, videoUrl: PUBLIC_UPLOADS + '/' + name, thumbUrl: PUBLIC_UPLOADS + '/' + tname, rentIds: items.map((x) => x.p.rentId) };
+}
+
+function istYmd() {
+  const ist = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
+  return ist.toISOString().slice(0, 10);
+}
+function istHourNow() {
+  const ist = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
+  return ist.getHours();
+}
+
+// Once-a-day 16:9 evening round-up, after the evening hour (default 19:00 IST).
+async function maybeEvening(dry = false) {
+  const d = await getSettings();
+  if (!d.autoOn || !d.eveningOn) return { skipped: 'evening off' };
+  const conn = await yt.settingsDoc();
+  if (!yt.isConnected(conn)) return { skipped: 'not connected' };
+  if (d.quotaParkedTill && new Date(d.quotaParkedTill).getTime() > Date.now()) return { skipped: 'quota parked' };
+  const today = istYmd();
+  if (d.eveningDate === today) return { skipped: 'evening already today' };
+  const hour = parseInt(process.env.YT_EVENING_HOUR || '19', 10);
+  if (istHourNow() < hour) return { skipped: 'before evening hour (' + hour + ')' };
+  const n = Math.min(14, Math.max(4, d.cardsPerShort + 4));
+  const items = await pickListings(n);
+  if (items.length < 3) { await log('evening-skip', 'only ' + items.length + ' fresh listings'); return { skipped: 'too few listings' }; }
+  if (dry) { await log('evening-dry', 'would upload ' + items.map((x) => '#' + x.p.rentId).join(' ')); return { dry: true, evening: true, rentIds: items.map((x) => x.p.rentId) }; }
+  const meta = eveningSeo(items, d);
+  const av = await audioFor(items, d);
+  if (av.credit) meta.description += '\n\n' + av.credit;
+  const q = await YtVideoQueue.create({ kind: 'evening', rentIds: items.map((x) => x.p.rentId), title: meta.title, status: 'queued' });
+  let built;
+  try {
+    built = await builder.buildEvening(items, { ...opts(d), outDir: UPLOADS, voices: av.voices, ctaVoice: av.ctaVoice, musicMp3: av.musicMp3 });
+    q.filePath = built.mp4; q.thumbPath = built.thumb; await q.save();
+    const video = await yt.uploadVideo(built.mp4, { ...meta, privacyStatus: 'public' });
+    q.youtubeId = video.id; q.status = 'uploaded'; q.uploadedAt = new Date(); await q.save();
+    await YtAutoShown.insertMany(items.map((x) => ({ rentId: x.p.rentId, videoId: video.id })));
+    d.eveningDate = today; d.lastError = ''; await d.save();
+    try { await yt.setThumbnail(video.id, built.thumb); } catch (_) {}
+    await log('evening-upload', video.id + ' ' + items.map((x) => '#' + x.p.rentId).join(' '));
+    // Evening round-ups repost to Facebook only (16:9 looks poor as an IG Reel).
+    let takenE = false;
+    try { takenE = await social.enqueue({ kind: 'evening', file: built.mp4, title: meta.title, caption: meta.description, youtubeId: video.id }, d); }
+    catch (e) { await log('social-enqueue-err', e.message); }
+    if (!takenE) { try { fs.unlinkSync(built.mp4); } catch (_) {} }
+    try { fs.unlinkSync(built.thumb); } catch (_) {}
+    return { uploaded: video.id, evening: true, rentIds: items.map((x) => x.p.rentId) };
+  } catch (e) {
+    q.status = 'failed'; q.error = e.message; q.attempts += 1; await q.save();
+    if (e.reason === 'quotaExceeded') { const park = new Date(); park.setUTCHours(park.getUTCHours() + 8); d.quotaParkedTill = park; await d.save(); await log('evening-quota', 'parked'); return { skipped: 'quota exceeded' }; }
+    d.lastError = e.message; await d.save();
+    await log('evening-error', e.message);
+    try { if (built && built.mp4) fs.unlinkSync(built.mp4); } catch (_) {}
+    return { error: e.message };
+  }
+}
+
+// Build one montage clip (evening-style 16:9) that the Live engine loops as the
+// broadcast source. Returns LOCAL paths (the caller owns and cleans them up).
+async function buildLoopClip(count) {
+  const d = await getSettings();
+  const n = Math.min(14, Math.max(4, count || (d.cardsPerShort + 4)));
+  const items = await pickListings(n);
+  if (items.length < 3) throw new Error('Not enough fresh listings with photos to go live (got ' + items.length + ').');
+  const av = await audioFor(items, d);
+  const built = await builder.buildEvening(items, { ...opts(d), outDir: UPLOADS, voices: av.voices, ctaVoice: av.ctaVoice, musicMp3: av.musicMp3 });
+  return { mp4: built.mp4, thumb: built.thumb, rentIds: items.map((x) => x.p.rentId), title: eveningSeo(items, d).title };
+}
+
 // IST day start, for "uploaded today" counting.
 function istDayStart() {
   const ist = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
@@ -184,6 +275,11 @@ async function uploadedToday() {
 // The 5-minute tick. dry=true logs what it WOULD do without building/uploading.
 async function run(dry = false) {
   const d = await getSettings();
+  // Evening round-up rides the same 5-min cron (once/day, after the evening hour).
+  if (!dry && d.autoOn && d.eveningOn) { try { await maybeEvening(false); } catch (e) { await log('evening-tick-err', e.message); } }
+  // Facebook/Instagram repost queue rides the same tick — a safe no-op until Meta
+  // is connected and fbOn/igOn are on, and it keeps draining even when Master is off.
+  if (!dry) { try { await social.tick(d); } catch (e) { await log('social-tick-err', e.message); } }
   if (!d.autoOn || !d.shortsOn) return { skipped: 'off' };
   const conn = await yt.settingsDoc();
   if (!yt.isConnected(conn)) return { skipped: 'not connected' };
@@ -220,8 +316,12 @@ async function run(dry = false) {
     d.lastUploadAt = new Date(); d.lastError = ''; await d.save();
     try { await yt.setThumbnail(video.id, built.thumb); } catch (_) {} // best effort
     await log('auto-upload', video.id + ' ' + items.map((x) => '#' + x.p.rentId).join(' '));
-    // clean the local files (keep disk tidy)
-    try { fs.unlinkSync(built.mp4); } catch (_) {}
+    // Repost to Facebook/Instagram if those switches are on. enqueue TAKES the
+    // mp4 (moves it) when it accepts; otherwise we delete it ourselves.
+    let taken = false;
+    try { taken = await social.enqueue({ kind: 'short', file: built.mp4, title: meta.title, caption: meta.description, youtubeId: video.id }, d); }
+    catch (e) { await log('social-enqueue-err', e.message); }
+    if (!taken) { try { fs.unlinkSync(built.mp4); } catch (_) {} }
     try { fs.unlinkSync(built.thumb); } catch (_) {}
     return { uploaded: video.id, rentIds: items.map((x) => x.p.rentId) };
   } catch (e) {
@@ -237,6 +337,36 @@ async function run(dry = false) {
     await log('auto-error', e.message);
     try { if (built && built.mp4) fs.unlinkSync(built.mp4); } catch (_) {}
     return { error: e.message };
+  }
+}
+
+// Upload a file the owner picked themselves (not built from listings). Records
+// it in the same queue (kind 'manual'); optionally reposts to FB/IG like the
+// auto videos. asReel=true treats it as a vertical Short (so IG Reel is allowed).
+async function uploadManual({ filePath, title, description, privacy, asReel }) {
+  const conn = await yt.settingsDoc();
+  if (!yt.isConnected(conn)) throw new Error('Connect your YouTube channel first (Channel & comments tab).');
+  const d = await getSettings();
+  const t = String(title || '').trim() || ('rentpondy.com — ' + new Date().toLocaleDateString('en-IN'));
+  const priv = privacy === 'unlisted' ? 'unlisted' : (privacy === 'private' ? 'private' : 'public');
+  const kind = asReel ? 'short' : 'manual';
+  const q = await YtVideoQueue.create({ kind: 'manual', rentIds: [], title: t, status: 'queued', filePath });
+  try {
+    const video = await yt.uploadVideo(filePath, { title: t, description: String(description || ''), privacyStatus: priv });
+    q.youtubeId = video.id; q.status = 'uploaded'; q.uploadedAt = new Date(); await q.save();
+    await log('manual-upload', video.id + ' ' + t);
+    // Repost the owner's own video too, if the switches are on. enqueue TAKES the
+    // file when it accepts it; otherwise we delete it.
+    let taken = false;
+    try { taken = await social.enqueue({ kind, file: filePath, title: t, caption: String(description || ''), youtubeId: video.id }, d); }
+    catch (e) { await log('social-enqueue-err', e.message); }
+    if (!taken) { try { fs.unlinkSync(filePath); } catch (_) {} }
+    return { uploaded: video.id, title: t, privacy: priv };
+  } catch (e) {
+    q.status = 'failed'; q.error = e.message; q.attempts += 1; await q.save();
+    if (e.reason === 'quotaExceeded') { const park = new Date(); park.setUTCHours(park.getUTCHours() + 8); d.quotaParkedTill = park; await d.save(); }
+    try { fs.unlinkSync(filePath); } catch (_) {}
+    throw e;
   }
 }
 
@@ -258,4 +388,4 @@ async function recent(n) {
   return YtVideoQueue.find({}).sort({ createdAt: -1 }).limit(n || 30).lean();
 }
 
-module.exports = { getSettings, saveSettings, buildPreview, run, status, recent, pickListings };
+module.exports = { getSettings, saveSettings, buildPreview, buildEveningPreview, buildLoopClip, maybeEvening, uploadManual, run, status, recent, pickListings };
