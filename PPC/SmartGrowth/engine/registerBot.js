@@ -1080,6 +1080,18 @@ class RegisterBot {
       const st = String(pay.payustatususer || '');
       if (st !== 'paid' && st !== 'pay failed') continue;   // still at PayU, or abandoned
 
+      // A paid tenant plan's bonus points (owner, 7 Dec 2026). PayU's callback
+      // credits them; this is the same once-only credit again in case it did not.
+      let bonus = null;
+      if (!owner && st === 'paid') {
+        const PB = require('../../Points/planBonus');
+        const r = await PB.creditPlanBonus({ phone: p.phone, planName: p.planName, amount: p.amount,
+          key: 'pay:' + p.txnid, source: 'whatsapp', payuTxnid: p.txnid });
+        bonus = await PB.bonusOf('pay:' + p.txnid);
+        // Being credited by the callback this very moment: confirm on the next poll.
+        if (!bonus && r.already && Date.now() - new Date(pay.updatedAt || 0).getTime() < 10 * 60000) continue;
+      }
+
       const key = 'reg:pay:' + p.txnid;
       await SgWaPay.updateOne({ _id: p._id }, { $set: { result: st, notified: true } });
       if (!(await this.claim(key, p.phone, 'payment ' + st))) continue;
@@ -1089,7 +1101,10 @@ class RegisterBot {
       if (st === 'paid') {
         text = owner
           ? '✅ Payment received — ' + p.planName + ' (' + amt + ').\n\nYour property (ID: ' + p.rentId + ') is now live on Rent Pondy. 🎉 — Rent Pondy'
-          : '✅ Payment received — ' + p.planName + ' (' + amt + ').\n\nOur team will start sending you matching homes (Request ID: ' + p.raId + '). — Rent Pondy';
+          : '✅ Payment received — ' + p.planName + ' (' + amt + ').\n\nOur team will start sending you matching homes (Request ID: ' + p.raId + ').' +
+            (bonus ? '\n\n🪙 ' + Number(bonus.points).toLocaleString('en-IN') + ' points added to your account — use them in the Rent Pondy app to see owner contact numbers' +
+              (bonus.balanceAfter !== undefined && bonus.balanceAfter !== null ? ' (balance: ' + Number(bonus.balanceAfter).toLocaleString('en-IN') + ' points)' : '') + '.' : '') +
+            ' — Rent Pondy';
       } else {
         text = '❌ Your payment for ' + p.planName + ' (' + amt + ') did not go through.\n\nNo money was taken. Tap *Pay now* to try again. — Rent Pondy';
       }

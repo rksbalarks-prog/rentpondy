@@ -338,6 +338,10 @@ exports.handlePaymentSuccessBuyer = async (req, res) => {
       // if not JSON, use as is
     }
 
+    // The row as it was created at "Pay now" — read BEFORE the update below,
+    // which overwrites planName / Ra_Id with fields PayU does not post back.
+    const stored = txnid ? await PaymentPayUBuyer.findOne({ txnid }).lean() : null;
+
     await PaymentPayUBuyer.findOneAndUpdate(
       { txnid },
       {
@@ -355,6 +359,18 @@ exports.handlePaymentSuccessBuyer = async (req, res) => {
     res.redirect(
       `https://rentpondy.com/payment-success-buyer?txnid=${txnid}&firstname=${firstname}&status=${status}&amount=${amount}&email=${email}&phone=${phone}&mihpayid=${mihpayid}&payUdate=${encodedDate}&planName=${planName}`
     );
+
+    // The plan's bonus points (owner, 7 Dec 2026) — after the redirect, so the
+    // person is never kept waiting. planBonus confirms the payment with PayU
+    // itself and credits each txnid once.
+    if (stored && status === 'success') {
+      let storedPlan = stored.planName;
+      try { const p = JSON.parse(storedPlan); storedPlan = (p && p.planName) || storedPlan; } catch { /* plain name */ }
+      require('../Points/planBonus').creditPlanBonus({
+        phone: stored.phone, planName: storedPlan, amount: stored.amount,
+        key: 'pay:' + txnid, source: 'payu', payuTxnid: txnid,
+      }).catch(() => {});
+    }
   } catch (error) {
     console.error("handlePaymentSuccessBuyer error:", error);
     res.status(500).send("Internal server error");

@@ -34,6 +34,16 @@ router.post('/buyer-create-bill-rent', async (req, res) => {
     const newBill = new BuyerBill(billData);
     await newBill.save();
 
+    // 1b. A paid (not Free) bill credits the plan's bonus points to the tenant,
+    // once per bill (owner, 7 Dec 2026). Never blocks or fails the bill.
+    if (!FREE_RE.test(String(billData.planName || '')) && !FREE_RE.test(String(billData.paymentType || '')) &&
+        Number(newBill.netAmount) > 0) {
+      require('../Points/planBonus').creditPlanBonus({
+        phone: newBill.ownerPhone, planName: newBill.planName, amount: newBill.billAmount,
+        key: 'bill:' + newBill._id, source: 'bill',
+      }).catch(() => {});
+    }
+
     // 2. Update ra_status to "raActive"
     const updatedProperty = await BuyerAssistance.findOneAndUpdate(
       { Ra_Id: billData.Ra_Id },

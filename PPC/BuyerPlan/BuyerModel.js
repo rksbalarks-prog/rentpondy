@@ -70,7 +70,11 @@ const planSchema = new mongoose.Schema({
   expireDate: {
     type: Date,
     required: false,  // optional, can be set based on plan start + validity
-  }
+  },
+  // Points added to the tenant's wallet when this plan is paid (owner, 7 Dec
+  // 2026): owner contacts are unlocked with points, so a paid plan comes with
+  // them. Set per plan in admin; 0 = none. Credited by Points/planBonus.js.
+  bonusPoints: { type: Number, default: 0, min: 0 },
 });
 
 const BuyerPlan = mongoose.model('BuyerPlan', planSchema);
