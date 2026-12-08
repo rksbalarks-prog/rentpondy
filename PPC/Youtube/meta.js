@@ -91,7 +91,13 @@ async function useToken(userToken, expiresIn) {
     if (!after) break;
   }
   const page = pages.find((p) => p.id === d.wantPageId);
-  if (!page) throw new Error('This Facebook login does not manage the Page with id ' + d.wantPageId + '.');
+  if (!page) {
+    // Show the Pages this login CAN reach, with their real ids, so the owner can copy the right one.
+    const list = pages.map((p) => p.name + ' = ' + p.id).join(', ');
+    throw new Error('This Facebook login does not manage the Page with id ' + d.wantPageId + '. '
+      + (list ? 'Pages you allowed: ' + list + '. Copy the right id into Facebook Page ID, Save, and Connect again.'
+              : 'No Pages were allowed - press Connect again and tick your Page in the Facebook popup.'));
+  }
   let igPage = null;
   if (d.wantIgId) {
     igPage = pages.find((p) => p.instagram_business_account && p.instagram_business_account.id === d.wantIgId);
