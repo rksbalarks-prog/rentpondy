@@ -66,9 +66,22 @@ function unlock(req, res) {
   return res.json({ status: 'success', token: seal('panel', {}, TTL_MS), hours: TTL_MS / 3600000 });
 }
 
+// Owner (8 Dec 2026): no separate panel password — the admin's normal login
+// token (Authorization: Bearer, attached by admin-auth-shim.js) opens the panel.
+// The old panel token is still accepted. No valid token = still locked.
+let adminAuth = null;
+try { adminAuth = require('../utils/adminAuth'); } catch (_) { adminAuth = null; }
+function adminLoggedIn(req) {
+  if (!adminAuth || typeof adminAuth.verifyAdminTokenString !== 'function') return false;
+  const h = String(req.headers.authorization || '');
+  const m = /^Bearer\s+(.+)$/i.exec(h);
+  return !!(m && adminAuth.verifyAdminTokenString(m[1].trim()));
+}
+
 function requirePanel(req, res, next) {
+  if (adminLoggedIn(req)) return next();
   if (open('panel', String(req.headers['x-yt-token'] || ''))) return next();
-  return res.status(403).json({ status: 'error', code: 'YT_LOCKED', message: 'Enter the YouTube panel password.' });
+  return res.status(403).json({ status: 'error', code: 'YT_LOCKED', message: 'Your admin login has expired. Log out and log in again.' });
 }
 
 // OAuth "state": signed, short-lived, and only ever sends the owner back to the

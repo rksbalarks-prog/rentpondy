@@ -5,46 +5,34 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Spinner, Form, Modal } from 'react-bootstrap';
-import { ytGet, ytPost, autoGet, autoPost, autoUpload, metaGet, metaPost, socialGet, socialPost, liveGet, livePost, hasToken, setToken } from './ytApi';
+import { ytGet, ytPost, autoGet, autoPost, autoUpload, metaGet, metaPost, socialGet, socialPost, liveGet, livePost } from './ytApi';
 
 const card = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, marginBottom: 16 };
 const fmtNum = (n) => (Number(n) || 0).toLocaleString('en-IN');
 const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 const statusColor = (s) => (s === 'done' ? '#16a34a' : s === 'failed' ? '#dc2626' : s === 'skip' ? '#94a3b8' : '#64748b');
 
-// Asks for the YouTube panel password, then shows the panel.
+// Owner (8 Dec 2026): no separate panel password. The normal admin login
+// opens the panel; if that login has expired the server says so and we ask
+// the admin to log in again.
 export default function Youtube() {
-  const [open, setOpen] = useState(hasToken());
-  const [pw, setPw] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [locked, setLocked] = useState(false);
 
   useEffect(() => {
-    const lock = () => setOpen(false);
+    const lock = () => setLocked(true);
     window.addEventListener('yt-locked', lock);
     return () => window.removeEventListener('yt-locked', lock);
   }, []);
 
-  if (open) return <YoutubePanel />;
-
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true); setErr('');
-    try { const r = await ytPost('/unlock', { password: pw }); setToken(r.token); setPw(''); setOpen(true); }
-    catch (x) { setErr(x.message); }
-    finally { setBusy(false); }
-  }
+  if (!locked) return <YoutubePanel />;
   return (
-    <div style={{ padding: '18px 20px', maxWidth: 420 }}>
+    <div style={{ padding: '18px 20px', maxWidth: 460 }}>
       <h2 style={{ marginTop: 0 }}>▶️ YouTube</h2>
-      <Form onSubmit={submit} style={card}>
-        <Form.Group className="mb-3" controlId="ytPanelPw">
-          <Form.Label style={{ fontWeight: 600 }}>YouTube panel password</Form.Label>
-          <Form.Control type="password" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} />
-        </Form.Group>
-        {err && <Alert variant="danger" style={{ fontSize: 13 }}>{err}</Alert>}
-        <Button type="submit" disabled={busy || !pw}>{busy ? 'Checking…' : 'Open'}</Button>
-      </Form>
+      <div style={card}>
+        <Alert variant="warning" style={{ fontSize: 14, marginBottom: 0 }}>
+          Your admin login has expired. Please log out and log in again, then open YouTube.
+        </Alert>
+      </div>
     </div>
   );
 }
