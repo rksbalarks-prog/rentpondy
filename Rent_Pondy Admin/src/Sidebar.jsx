@@ -545,7 +545,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
         )}
 
         {/* ── PLACE TO STAY ── */}
-        {sv(["Exclusive Location", "Stay Finder"]) && (
+        {sv(["Exclusive Location", "Stay Finder", "Tourist Scrape"]) && (
           <>
             <li className="p-3 mt-2 text-white" onClick={() => toggleMenu("exclusive-location")} style={{ borderRadius: "5px", background: "#8BC34A", cursor: "pointer" }}>
               <FaMapMarkedAlt style={{ marginRight: "10px" }} />Place To Stay
@@ -553,6 +553,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
             <ul className={show("exclusive-location")}>
               {can("Exclusive Location") && <li className="p-0 mt-2"><NavLink to="/dashboard/exclusive-location" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Place To Stay (Add, Edit, Delete)</NavLink></li>}
               {can("Stay Finder") && <li className="p-0 mt-2"><NavLink to="/dashboard/stay-finder" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Stay Finder (Google)</NavLink></li>}
+              {can("Tourist Scrape") && <li className="p-0 mt-2"><NavLink to="/dashboard/tourist-scrape" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Tourist Scrape</NavLink></li>}
               {can("Exclusive Location") && <li className="p-0 mt-2"><NavLink to="/dashboard/stay-dropdowns" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Dropdown change</NavLink></li>}
               {can("Exclusive Location") && <li className="p-0 mt-2"><NavLink to="/dashboard/tourist-property-log" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Tourist Property Log</NavLink></li>}
               {can("Exclusive Location") && <li className="p-0 mt-2"><NavLink to="/dashboard/stay-pricing-plan" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Stay Pricing Plan</NavLink></li>}

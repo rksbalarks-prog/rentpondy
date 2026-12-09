@@ -188,6 +188,7 @@ import LoginPopupControl from './LoginPopupControl';
 import OtpProviderControl from './OtpProviderControl';
 import PondyAppsHub from './PondyAppsHub';
 import StayFinder from './StayFinder';
+import TouristScrape from './TouristScrape';
 import CitySettings from './CitySettings';
 import AdminOtpNumbers from './AdminOtpNumbers';
 import RentIdStatics from './RentIdStatics';
@@ -391,6 +392,7 @@ const routes = [
   { path: "/otp-provider-control",      element: <OtpProviderControl />,         permissionKey: "OTP Provider Settings" },
   { path: "/pondy-apps-hub",            element: <PondyAppsHub />,               permissionKey: "Pondy Apps Hub" },
   { path: "/stay-finder",               element: <StayFinder />,                 permissionKey: "Stay Finder" },
+  { path: "/tourist-scrape",            element: <TouristScrape />,              permissionKey: "Tourist Scrape" },
   { path: "/city-settings",             element: <CitySettings />,               permissionKey: "City Settings" },
   { path: "/admin-otp-numbers",         element: <AdminOtpNumbers />,            permissionKey: "Admin OTP Number" },
   { path: "/rentid-statics",            element: <RentIdStatics />,              permissionKey: "RentId Statics" },

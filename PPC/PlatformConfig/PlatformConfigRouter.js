@@ -10,7 +10,7 @@
  * Routes (mounted under /PPC):
  *   GET /platform-config                 public: { chennaiEnabled, bases }
  *   GET /admin/platform-config           admin token
- *   PUT /admin/platform-config           admin token: { chennaiEnabled?, stayFinderCap? }
+ *   PUT /admin/platform-config           admin token: { chennaiEnabled?, stayFinderCap?, touristCap?, touristPhotoCap? }
  */
 const express = require('express');
 const mongoose = require('mongoose');
@@ -22,6 +22,8 @@ const platformSettingSchema = new mongoose.Schema(
     key: { type: String, required: true, unique: true },
     chennaiEnabled: { type: Boolean, default: true },
     stayFinderCap: { type: Number, default: 300, min: 0 },
+    touristCap: { type: Number, default: 500, min: 0 },       // Tourist Scrape: Google requests a month
+    touristPhotoCap: { type: Number, default: 300, min: 0 },  // Tourist Scrape: Google photos shown a month
     updatedBy: { type: String, default: '' },
   },
   { timestamps: true }
@@ -90,12 +92,13 @@ router.put('/admin/platform-config', requireAdmin, async (req, res) => {
       updatedBy: String((req.admin && (req.admin.name || req.admin.userName)) || req.headers['x-admin-name'] || '').slice(0, 80),
     };
     if (typeof body.chennaiEnabled === 'boolean') set.chennaiEnabled = body.chennaiEnabled;
-    if (body.stayFinderCap !== undefined) {
-      const cap = parseInt(body.stayFinderCap, 10);
+    for (const k of ['stayFinderCap', 'touristCap', 'touristPhotoCap']) {
+      if (body[k] === undefined) continue;
+      const cap = parseInt(body[k], 10);
       if (!(cap >= 0 && cap <= 5000)) {
         return res.status(400).json({ message: 'Monthly limit must be between 0 and 5000.' });
       }
-      set.stayFinderCap = cap;
+      set[k] = cap;
     }
     const doc = await PlatformSetting.findOneAndUpdate(
       { key: KEY },

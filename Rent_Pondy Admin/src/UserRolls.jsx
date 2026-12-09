@@ -191,6 +191,7 @@ const ALL_FILES = [
   // Place To Stay
   { key: "Exclusive Location", label: "Place To Stay (Add, Edit, Delete)", section: "Place To Stay" },
   { key: "Stay Finder", label: "Stay Finder (Google Places -> Place To Stay)", section: "Place To Stay" },
+  { key: "Tourist Scrape", label: "Tourist Scrape (Google Places tourist attractions)", section: "Place To Stay" },
   // Follow Ups
   { key: "Property FllowUp", label: "Property Follow Ups", section: "Follow Ups" },
   { key: "All Property FollowUp", label: "All Property Followups Data", section: "Follow Ups" },
