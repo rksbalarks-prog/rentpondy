@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../assistant/assistant_fab_slot.dart';
@@ -252,6 +253,16 @@ class _MainShellState extends State<MainShell> {
               onDrawerChanged: (open) => setState(() => _drawerOpen = open),
               body: Column(
                 children: [
+                  // Status-bar band (clock / battery): keeps everything
+                  // below it out from under the system icons, even when the
+                  // City switch is hidden (Chennai off in City Settings).
+                  AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: SystemUiOverlayStyle.light,
+                    child: Container(
+                      color: AppColors.primary,
+                      height: MediaQuery.paddingOf(context).top,
+                    ),
+                  ),
                   const CitySwitcher(),
                   RpNavbar(
                     onMenuTap: () => _scaffoldKey.currentState?.openDrawer(),
