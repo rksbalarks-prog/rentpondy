@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../constants/assets.dart';
 import '../l10n/l10n_ext.dart';
 import '../services/api_service.dart';
+import '../services/otp_autofill.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/language_toggle.dart';
@@ -37,6 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _phoneCtrl.dispose();
     _otpCtrl.dispose();
     _ticker?.cancel();
+    OtpAutofill.stop();
     super.dispose();
   }
 
@@ -84,12 +86,22 @@ class _LoginScreenState extends State<LoginScreen> {
         _loading = false;
       });
       _startTimer();
+      _autoRead();
       _toast(context.trRead('login.otpSentToast'));
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
       _showFailure(e.toString());
     }
+  }
+
+  /// OTP auto read (Android): the SMS code fills the box and verifies itself.
+  void _autoRead() {
+    OtpAutofill.listen((code) {
+      if (!mounted || !_otpSent || _loading) return;
+      _otpCtrl.text = code;
+      _verifyOtp();
+    });
   }
 
   Future<void> _verifyOtp() async {
@@ -116,6 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await _api.sendOtp(_phoneCtrl.text.trim());
       if (!mounted) return;
       _startTimer();
+      _autoRead();
       _toast(context.trRead('login.otpResent'));
     } catch (e) {
       if (!mounted) return;
@@ -340,7 +353,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text('${context.tr('login.loginNumber')} ${_phoneCtrl.text}',
                       style: const TextStyle(color: AppColors.orangeRed)),
                   IconButton(
-                    onPressed: () => setState(() => _otpSent = false),
+                    onPressed: () {
+                      OtpAutofill.stop();
+                      setState(() => _otpSent = false);
+                    },
                     icon: const Icon(Icons.edit,
                         color: AppColors.primary, size: 22),
                   ),
@@ -354,6 +370,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: TextField(
                   controller: _otpCtrl,
                   keyboardType: TextInputType.number,
+                  autofillHints: const [AutofillHints.oneTimeCode],
                   textAlign: TextAlign.center,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   style: const TextStyle(
