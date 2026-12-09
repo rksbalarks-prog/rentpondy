@@ -18,6 +18,8 @@ class CitySwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    // Chennai switched off in admin City Settings: no switch at all.
+    if (!app.chennaiEnabled) return const SizedBox.shrink();
     return Container(
       color: AppColors.primary,
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),

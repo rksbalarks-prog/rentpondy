@@ -545,13 +545,14 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
         )}
 
         {/* ── PLACE TO STAY ── */}
-        {sv(["Exclusive Location"]) && (
+        {sv(["Exclusive Location", "Stay Finder"]) && (
           <>
             <li className="p-3 mt-2 text-white" onClick={() => toggleMenu("exclusive-location")} style={{ borderRadius: "5px", background: "#8BC34A", cursor: "pointer" }}>
               <FaMapMarkedAlt style={{ marginRight: "10px" }} />Place To Stay
             </li>
             <ul className={show("exclusive-location")}>
               {can("Exclusive Location") && <li className="p-0 mt-2"><NavLink to="/dashboard/exclusive-location" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Place To Stay (Add, Edit, Delete)</NavLink></li>}
+              {can("Stay Finder") && <li className="p-0 mt-2"><NavLink to="/dashboard/stay-finder" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Stay Finder (Google)</NavLink></li>}
               {can("Exclusive Location") && <li className="p-0 mt-2"><NavLink to="/dashboard/stay-dropdowns" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Dropdown change</NavLink></li>}
               {can("Exclusive Location") && <li className="p-0 mt-2"><NavLink to="/dashboard/tourist-property-log" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Tourist Property Log</NavLink></li>}
               {can("Exclusive Location") && <li className="p-0 mt-2"><NavLink to="/dashboard/stay-pricing-plan" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaMapMarkedAlt />Stay Pricing Plan</NavLink></li>}
@@ -589,7 +590,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
         )}
 
         {/* ── SETTINGS ── */}
-        {sv(["User Roles", "Contact Usage", "Daily Usage", "Limits", "Admin Views Table", "Profile", "Admin OTP Number", "OTP Provider Settings", "Login Popup Control"]) && (
+        {sv(["User Roles", "Contact Usage", "Daily Usage", "Limits", "Admin Views Table", "Profile", "Admin OTP Number", "OTP Provider Settings", "Login Popup Control", "Pondy Apps Hub", "City Settings"]) && (
           <>
             <li className="p-3 mt-2 text-white" onClick={() => toggleMenu("settings")} style={{ borderRadius: "5px", background: "#8BC34A", cursor: "pointer" }}>
               <RiSettings5Fill size={20} style={{ marginRight: "10px" }} />Settings
@@ -604,6 +605,8 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
               {can("Admin OTP Number") && <li className="p-0 mt-2"><NavLink to="/dashboard/admin-otp-numbers" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><FaPhone size={20} />Admin OTP Number</NavLink></li>}
               {can("OTP Provider Settings") && <li className="p-0 mt-2"><NavLink to="/dashboard/otp-provider-control" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><RiSettings5Fill size={20} />OTP Provider Settings</NavLink></li>}
               {can("Login Popup Control") && <li className="p-0 mt-2"><NavLink to="/dashboard/login-popup-control" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><RiSettings5Fill size={20} />Login Popup Control</NavLink></li>}
+              {can("Pondy Apps Hub") && <li className="p-0 mt-2"><NavLink to="/dashboard/pondy-apps-hub" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><RiExchangeFill size={20} />Pondy Apps Hub</NavLink></li>}
+              {can("City Settings") && <li className="p-0 mt-2"><NavLink to="/dashboard/city-settings" onClick={toggleSidebar} className={({ isActive }) => isActive ? "active-link rounded" : ""}><RiSettings5Fill size={20} />City Settings (Chennai on/off)</NavLink></li>}
             </ul>
           </>
         )}

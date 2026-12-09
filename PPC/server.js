@@ -99,6 +99,8 @@ import adminExcelMail from './AdminExcelMail/index.js';
 import UserLogin from './user/UserModel.js'; // Import your UserLogin model
 
 import whiteTownRoutes from "./WhiteTown/WhiteTownRouter.js"; //WhiteTown routes
+import platformConfig from './PlatformConfig/PlatformConfigRouter.js'; // Chennai on/off + Stay Finder cap
+import stayFinder from './StayFinder/StayFinderRouter.js'; // Google Places stays -> Place To Stay (admin)
 import SingleSendRoutes from "./SingleSendWhatsapp/Singlesendmsgrouter.js"; // Single Send Whatsapp routes
 import PMRouter from "./PmWhatsapp/PMRouter.js"; // PM WhatsApp Credentials & Message routes
 import PmBulkRouter from "./PmBulkWhatsapp/PmBulkRouter.js"; // PM Bulk WhatsApp routes
@@ -835,6 +837,8 @@ app.use('/PPC', dataAddedMail.router); // Data Added e-mail: /data-added-mail/st
 app.use('/PPC', adminReportMail.router); // Admin report PDF e-mail: /admin-report-mail/status, /send-now
 app.use('/PPC', adminExcelMail.router); // Admin detail Excel e-mail: /admin-excel-mail/status, /send-now
 app.use('/PPC/', whiteTownRoutes);
+app.use("/PPC", platformConfig.router); // City Settings: /platform-config, /admin/platform-config (Chennai on/off, 9 Dec 2026)
+app.use("/PPC", stayFinder); // Stay Finder: /stay-finder/* (Google Places -> Place To Stay, admin, 9 Dec 2026)
 app.use('/PPC', SingleSendRoutes);
 app.use("/PPC", PMRouter); // PM WhatsApp: /send-text, /pm-history, /pm-stats
 app.use("/PPC", PmBulkRouter); // PM Bulk WhatsApp routes

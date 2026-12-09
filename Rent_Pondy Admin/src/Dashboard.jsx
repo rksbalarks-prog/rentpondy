@@ -186,6 +186,9 @@ import UpLoadImagesAds from './UploadAdsImage';
 import UpLoadDetailAds from './UploadDetailAds';
 import LoginPopupControl from './LoginPopupControl';
 import OtpProviderControl from './OtpProviderControl';
+import PondyAppsHub from './PondyAppsHub';
+import StayFinder from './StayFinder';
+import CitySettings from './CitySettings';
 import AdminOtpNumbers from './AdminOtpNumbers';
 import RentIdStatics from './RentIdStatics';
 import DetailDailyReport from './DetailDailyReport';
@@ -386,6 +389,9 @@ const routes = [
   { path: "/upload-images-ads-detail",  element: <UpLoadDetailAds />,            permissionKey: "Upload Detail Ads Images" },
   { path: "/login-popup-control",       element: <LoginPopupControl />,          permissionKey: "Login Popup Control" },
   { path: "/otp-provider-control",      element: <OtpProviderControl />,         permissionKey: "OTP Provider Settings" },
+  { path: "/pondy-apps-hub",            element: <PondyAppsHub />,               permissionKey: "Pondy Apps Hub" },
+  { path: "/stay-finder",               element: <StayFinder />,                 permissionKey: "Stay Finder" },
+  { path: "/city-settings",             element: <CitySettings />,               permissionKey: "City Settings" },
   { path: "/admin-otp-numbers",         element: <AdminOtpNumbers />,            permissionKey: "Admin OTP Number" },
   { path: "/rentid-statics",            element: <RentIdStatics />,              permissionKey: "RentId Statics" },
   { path: "/logout-direct-user",        element: <DirectLogoutUsers />,          permissionKey: null },

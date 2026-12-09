@@ -670,6 +670,22 @@ class ApiService {
     return list;
   }
 
+  /// GET /platform-config -> { chennaiEnabled } (admin City Settings).
+  /// null when it cannot be read (offline / older server).
+  Future<bool?> fetchChennaiEnabled() async {
+    try {
+      final res = await _client
+          .get(_uri('/platform-config'))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return null;
+      final m = jsonDecode(res.body);
+      final v = m is Map ? m['chennaiEnabled'] : null;
+      return v is bool ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// PUT /update-status-buyer-assistance-rent/:id
   /// { ra_status: 'rent-assistance-interest', userPhoneNumber } — an owner
   /// expressing interest in a tenant's requirement (BuyerLists.jsx

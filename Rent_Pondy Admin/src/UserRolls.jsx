@@ -190,6 +190,7 @@ const ALL_FILES = [
   { key: "User Log", label: "User Log", section: "Business Statics" },
   // Place To Stay
   { key: "Exclusive Location", label: "Place To Stay (Add, Edit, Delete)", section: "Place To Stay" },
+  { key: "Stay Finder", label: "Stay Finder (Google Places -> Place To Stay)", section: "Place To Stay" },
   // Follow Ups
   { key: "Property FllowUp", label: "Property Follow Ups", section: "Follow Ups" },
   { key: "All Property FollowUp", label: "All Property Followups Data", section: "Follow Ups" },
@@ -206,6 +207,8 @@ const ALL_FILES = [
   { key: "Admin OTP Number", label: "Admin OTP Number", section: "Settings" },
   { key: "OTP Provider Settings", label: "OTP Provider Settings", section: "Settings" },
   { key: "Login Popup Control", label: "Login Popup Control", section: "Settings" },
+  { key: "Pondy Apps Hub", label: "Pondy Apps Hub (shared login across Pondy apps)", section: "Settings" },
+  { key: "City Settings", label: "City Settings (Chennai on/off)", section: "Settings" },
 ];
 
 const SECTION_COLORS = {

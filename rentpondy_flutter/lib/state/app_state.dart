@@ -14,6 +14,7 @@ class AppState extends ChangeNotifier {
   static const _kPhone = 'phoneNumber';
   static const _kBase = 'activeBase';
   static const _kLang = 'appLang';
+  static const _kChennai = 'chennaiEnabled';
 
   String? _phoneNumber;
   String _activeBase = 'PY';
@@ -21,9 +22,14 @@ class AppState extends ChangeNotifier {
   int? _pointsBalance;
   int _unreadCount = 0;
   bool _initialised = false;
+  bool _chennaiEnabled = true;
 
   String? get phoneNumber => _phoneNumber;
   String get activeBase => _activeBase;
+
+  /// Admin "City Settings" (9 Dec 2026): false = no Chennai switch, all
+  /// listings as Pondicherry. Last answer kept in prefs; refreshed on start.
+  bool get chennaiEnabled => _chennaiEnabled;
   int? get pointsBalance => _pointsBalance;
 
   /// Current UI language ('en' | 'ta'). Drives the EN/Tamil toggle.
@@ -49,9 +55,13 @@ class AppState extends ChangeNotifier {
     _phoneNumber = prefs.getString(_kPhone);
     _activeBase = prefs.getString(_kBase) == 'CH' ? 'CH' : 'PY';
     _lang = prefs.getString(_kLang) == kLangTa ? kLangTa : kLangEn;
+    _chennaiEnabled = prefs.getBool(_kChennai) ?? true;
+    if (!_chennaiEnabled) _activeBase = 'PY';
     api.activeBase = _activeBase;
     _initialised = true;
     notifyListeners();
+    // ignore: unawaited_futures
+    refreshCityConfig();
     if (isLoggedIn) {
       // ignore: unawaited_futures
       refreshPointsBalance();
@@ -81,8 +91,24 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// GET /platform-config: is the Chennai section switched on?
+  Future<void> refreshCityConfig() async {
+    final enabled = await api.fetchChennaiEnabled();
+    if (enabled == null) return; // offline / old server: keep the last answer
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kChennai, enabled);
+    if (enabled == _chennaiEnabled) return;
+    _chennaiEnabled = enabled;
+    if (!enabled && _activeBase == 'CH') {
+      _activeBase = 'PY';
+      api.activeBase = 'PY';
+      await prefs.setString(_kBase, 'PY');
+    }
+    notifyListeners();
+  }
+
   Future<void> setActiveBase(String base) async {
-    final normalised = base == 'CH' ? 'CH' : 'PY';
+    final normalised = base == 'CH' && _chennaiEnabled ? 'CH' : 'PY';
     if (normalised == _activeBase) return;
     _activeBase = normalised;
     api.activeBase = normalised;
