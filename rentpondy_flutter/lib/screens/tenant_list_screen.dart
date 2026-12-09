@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
+import 'tenant_detail_screen.dart';
 
 /// "Tenant List" — tenants' rental requirements that owners can respond to.
 /// Ports BuyerLists.jsx (`GET /get-buyerAssistances-rent`), including the
@@ -106,7 +107,12 @@ class _TenantListScreenState extends State<TenantListScreen> {
     if (phone != null && (t.raId ?? '').isNotEmpty) {
       _api.recordTenantView(raId: t.raId!, phoneNumber: phone);
     }
-    pushRoute(context, '/detail-buyer-assis/${t.raId}', 'Tenant Requirement');
+    // The list already has the whole record; open it directly (there is no
+    // '/detail-buyer-assis/:id' screen, which showed the placeholder page).
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => TenantDetailScreen(tenant: t),
+      settings: RouteSettings(name: '/detail-buyer-assis/${t.raId}'),
+    ));
   }
 
   @override

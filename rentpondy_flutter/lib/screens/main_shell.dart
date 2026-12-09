@@ -19,6 +19,7 @@ import 'all_property_screen.dart';
 import 'more_screen.dart';
 import 'my_property_screen.dart';
 import 'placeholder_screen.dart';
+import 'side_menu_screen.dart';
 import 'tenant_list_screen.dart';
 
 /// The home experience — City switcher · Navbar · TopBar · animated content ·
@@ -188,6 +189,12 @@ class _MainShellState extends State<MainShell> {
         return const MyPropertyScreen(showAppBar: false);
       case 'topMBuyerList':
         return const TenantListScreen(showAppBar: false);
+      case 'topOwnerMenu':
+        return const SideMenuScreen(
+            kind: SideMenuKind.owner, showAppBar: false);
+      case 'topBuyerMenu':
+        return const SideMenuScreen(
+            kind: SideMenuKind.tenant, showAppBar: false);
       default:
         final key = _contentTitleKeys[_activeContent] ?? 'title.rentPondy';
         return PlaceholderScreen(title: context.tr(key), showAppBar: false);

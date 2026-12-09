@@ -670,18 +670,21 @@ class ApiService {
     return list;
   }
 
-  /// POST /buyer-assistance-interests-rent { phoneNumber, buyerAssistanceId }
-  /// — an owner expressing interest in a tenant's requirement.
+  /// PUT /update-status-buyer-assistance-rent/:id
+  /// { ra_status: 'rent-assistance-interest', userPhoneNumber } — an owner
+  /// expressing interest in a tenant's requirement (BuyerLists.jsx
+  /// handleSendInterest). The server has no POST /buyer-assistance-interests-rent
+  /// (that path is GET-only), which made Send Interest say "Route not found".
   Future<void> sendTenantInterest({
     required String phoneNumber,
     required String buyerAssistanceId,
   }) async {
-    final res = await _client.post(
-      _uri('/buyer-assistance-interests-rent'),
+    final res = await _client.put(
+      _uri('/update-status-buyer-assistance-rent/$buyerAssistanceId'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
-        'phoneNumber': phoneNumber,
-        'buyerAssistanceId': buyerAssistanceId,
+        'ra_status': 'rent-assistance-interest',
+        'userPhoneNumber': phoneNumber,
       }),
     );
     if (res.statusCode != 200) {

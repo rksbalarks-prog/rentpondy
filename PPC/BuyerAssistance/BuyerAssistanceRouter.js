@@ -3898,6 +3898,40 @@ router.get("/manually-expired-buyerAssistance-rent", async (req, res) => {
   }
 });
 
+// RP Flutter app (Play build 1.0.1+43 and older) posts Send Interest here with
+// { phoneNumber, buyerAssistanceId }; only GET existed, so the app showed
+// "Route not found". Same effect as PUT /update-status-buyer-assistance-rent/:id
+// (the website's Send Interest). Added 9 Dec 2026.
+router.post("/buyer-assistance-interests-rent", async (req, res) => {
+  try {
+    const { phoneNumber, buyerAssistanceId } = req.body || {};
+    if (!phoneNumber || !buyerAssistanceId) {
+      return res.status(400).json({ message: "Phone number and requirement id are required" });
+    }
+    if (!/^[a-f0-9]{24}$/i.test(String(buyerAssistanceId))) {
+      return res.status(400).json({ message: "Invalid requirement id" });
+    }
+    const normalizedUserPhone = String(phoneNumber).replace(/\D/g, "").slice(-10);
+    if (normalizedUserPhone.length !== 10) {
+      return res.status(400).json({ message: "Invalid phone number" });
+    }
+    const updatedAssistance = await BuyerAssistance.findByIdAndUpdate(
+      buyerAssistanceId,
+      {
+        ra_status: "rent-assistance-interest",
+        $addToSet: { interestedUserPhone: normalizedUserPhone },
+      },
+      { new: true }
+    );
+    if (!updatedAssistance) {
+      return res.status(404).json({ message: "Buyer Assistance not found" });
+    }
+    res.status(200).json({ message: "Interest sent successfully!", data: updatedAssistance });
+  } catch (error) {
+    res.status(500).json({ message: "Server error", error });
+  }
+});
+
  module.exports = router;
 
 
