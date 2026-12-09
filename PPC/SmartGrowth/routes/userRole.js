@@ -2,6 +2,7 @@
 //
 //   GET  /user/role?phone=XXXXXXXXXX            -> { role: 'owner' | 'tenant' | '' }
 //   POST /user/select-role { phoneNumber, role }  role = owner | tenant
+//   POST /user/role-skip { phoneNumber }  pop-up closed -> Owner+Tenant message
 //
 // The website (Rent_Pondy User) and the Play Store app (rentpondy_flutter) ask
 // once after login until the user chooses (Skip = ask again next login). The
@@ -65,6 +66,33 @@ router.post('/user/select-role', async (req, res) => {
   } catch (e) {
     console.error('[user-role] select', e.message);
     res.status(500).json({ message: 'Error saving role' });
+  }
+});
+
+// The user CLOSED the pop-up without choosing (owner, 9 Dec 2026): send one
+// WhatsApp message with BOTH Owner and Tenant buttons so they can still pick
+// there. Only for a really logged-in number that has not chosen yet; at most
+// once a day per number (claim reg:role:<num>:both:<day>).
+router.post('/user/role-skip', async (req, res) => {
+  try {
+    const phone = U.key10((req.body && (req.body.phoneNumber || req.body.phone)) || '');
+    if (!/^\d{10}$/.test(phone)) return res.status(400).json({ message: 'phoneNumber is required' });
+
+    const Login = UserLogin();
+    const known = await Login.exists({ phone, $or: [{ otpStatus: 'verified' }, { directVerified: true }] });
+    if (!known) return res.status(403).json({ message: 'Please log in first' });
+    const chose = await Login.exists({ phone, userRole: { $in: ['owner', 'tenant'] } });
+    if (chose) return res.json({ ok: true, whatsapp: false, whatsappNote: 'role already chosen' });
+
+    let wa = { sent: false, reason: '' };
+    try { wa = await require('../engine/registerBot').sendRoleTemplate(phone, 'both'); }
+    catch (e) { wa = { sent: false, reason: e.message }; }
+    if (wa.sent) await Login.updateMany({ phone }, { $set: { userRoleWaAt: new Date() } });
+
+    res.json({ ok: true, whatsapp: !!wa.sent, whatsappNote: wa.sent ? '' : (wa.reason || '') });
+  } catch (e) {
+    console.error('[user-role] skip', e.message);
+    res.status(500).json({ message: 'Error' });
   }
 });
 

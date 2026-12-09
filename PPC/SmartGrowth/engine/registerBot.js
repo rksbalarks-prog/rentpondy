@@ -1191,7 +1191,12 @@ async function notifyPhotosDone(phone, rentId, count, ref) {
  * send (e.g. template still in review) releases its claim so a later choice retries.
  */
 async function sendRoleTemplate(phone10, role) {
-  const tid = String((role === 'owner' ? process.env.SG_ROLE_OWNER_TEMPLATE_ID : process.env.SG_ROLE_TENANT_TEMPLATE_ID) || '').trim();
+  // role 'both' = the user closed the app's Owner/Tenant pop-up without choosing
+  // (owner, 9 Dec 2026): ONE message with BOTH buttons, default rent_hi_ta_1
+  // (Tamil, UTILITY, Owner + Tenant quick replies -> the usual bot flows).
+  const tid = String((role === 'owner' ? process.env.SG_ROLE_OWNER_TEMPLATE_ID
+    : role === 'tenant' ? process.env.SG_ROLE_TENANT_TEMPLATE_ID
+      : (process.env.SG_ROLE_BOTH_TEMPLATE_ID || '1179585758369816')) || '').trim();
   if (!tid) return { sent: false, reason: 'template not configured' };
   const num = U.key91(phone10);
   if (!/^91\d{10}$/.test(num)) return { sent: false, reason: 'bad number' };
@@ -1201,7 +1206,7 @@ async function sendRoleTemplate(phone10, role) {
 
   const bot = new RegisterBot();
   const key = 'reg:role:' + num + ':' + role + ':' + U.istToday();
-  if (!(await bot.claim(key, num, 'app chose ' + role))) return { sent: false, reason: 'already sent today' };
+  if (!(await bot.claim(key, num, role === 'both' ? 'app pop-up closed' : 'app chose ' + role))) return { sent: false, reason: 'already sent today' };
   const r = await sg.request('POST', '/send/campaign', {
     templateId: tid, apiCode: s.apiCode,
     campaignName: 'approle' + role + U.istCompact().replace(/\D/g, ''),

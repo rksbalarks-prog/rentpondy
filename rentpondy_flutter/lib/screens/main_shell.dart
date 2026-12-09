@@ -14,6 +14,7 @@ import '../widgets/bottom_navigation.dart';
 import '../widgets/city_switcher.dart';
 import '../widgets/pay_now_fab.dart';
 import '../widgets/rp_navbar.dart';
+import '../widgets/role_prompt.dart';
 import '../widgets/search_menu_dialog.dart';
 import '../widgets/top_bar.dart';
 import 'all_property_screen.dart';
@@ -119,6 +120,10 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     _publishFabSlot();
+    // "Owner or Tenant?" once the home screen is up (asks until chosen; Skip = next login).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) RolePrompt.maybeShow(context);
+    });
   }
 
   @override

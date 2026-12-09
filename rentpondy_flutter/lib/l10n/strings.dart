@@ -158,6 +158,33 @@ const Map<String, Map<String, String>> kStrings = {
   },
   'login.mobileLabel': {'en': 'Mobile Number', 'ta': 'கைபேசி எண்'},
   'login.safe': {'en': 'Safe • Secure • Fast', 'ta': 'பாதுகாப்பு • நம்பகம் • வேகம்'},
+
+  // ── "Owner or Tenant?" after login (widgets/role_prompt.dart) ─────────
+  'role.title': {'en': 'Welcome to Rent Pondy 👋', 'ta': 'Rent Pondy-க்கு வரவேற்கிறோம் 👋'},
+  'role.subtitle': {
+    'en': 'Tell us who you are, so we can help you faster.',
+    'ta': 'உங்களுக்கு விரைவாக உதவ, நீங்கள் யார் என்று சொல்லுங்கள்.',
+  },
+  'role.owner': {'en': 'Owner', 'ta': 'Owner'},
+  'role.ownerLine': {'en': 'I want to rent out my property', 'ta': 'என் வீட்டை வாடகைக்கு விட வேண்டும்'},
+  'role.tenant': {'en': 'Tenant', 'ta': 'Tenant'},
+  'role.tenantLine': {'en': 'I am looking for a home to rent', 'ta': 'வாடகைக்கு வீடு தேடுகிறேன்'},
+  'role.skip': {'en': 'Skip for now', 'ta': 'இப்போது வேண்டாம்'},
+  'role.saving': {'en': 'Saving…', 'ta': 'சேமிக்கிறது…'},
+  'role.thanksOwner': {'en': 'Thank you, Owner!', 'ta': 'நன்றி, Owner!'},
+  'role.thanksTenant': {'en': 'Thank you, Tenant!', 'ta': 'நன்றி, Tenant!'},
+  'role.sentOwner': {
+    'en': 'We have sent you a WhatsApp message to continue with your property details.',
+    'ta': 'உங்கள் வீட்டின் விவரங்களை தொடர WhatsApp-இல் message அனுப்பியுள்ளோம்.',
+  },
+  'role.sentTenant': {
+    'en': 'We have sent you a WhatsApp message to continue with what you are looking for.',
+    'ta': 'உங்கள் தேவையை தொடர WhatsApp-இல் message அனுப்பியுள்ளோம்.',
+  },
+  'role.error': {
+    'en': 'Could not save your choice. Please try again.',
+    'ta': 'சேமிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
+  },
   'login.resendIn': {
     'en': 'Resend OTP in {s} seconds',
     'ta': 'OTP ஐ {s} வினாடிகளில் மீண்டும் அனுப்பவும்'

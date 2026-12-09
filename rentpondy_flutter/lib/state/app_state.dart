@@ -74,6 +74,9 @@ class AppState extends ChangeNotifier {
     _phoneNumber = phoneNumber;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kPhone, phoneNumber);
+    // A new login asks "Owner or Tenant?" again if it was skipped before
+    // (widgets/role_prompt.dart).
+    await prefs.remove('rp_role_skip');
     notifyListeners();
     // ignore: unawaited_futures
     api.logAppOpen(phoneNumber);

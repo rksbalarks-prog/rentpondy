@@ -311,6 +311,59 @@ class ApiService {
   // Property detail (Details.jsx)
   // ---------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------
+  // "Owner or Tenant?" after login (backend SmartGrowth/routes/userRole.js)
+  // ---------------------------------------------------------------------
+
+  /// GET /user/role?phone= -> 'owner' | 'tenant' | '' (also '' on any error,
+  /// so a network hiccup never blocks the app — it just asks later).
+  Future<String> fetchUserRole(String plainPhone) async {
+    try {
+      final d = plainPhone.replaceAll(RegExp(r'\D'), '');
+      final phone = d.length > 10 ? d.substring(d.length - 10) : d;
+      final uri = Uri.parse('${ApiConfig.baseUrl}/user/role')
+          .replace(queryParameters: {'phone': phone});
+      final res = await _client.get(uri);
+      if (res.statusCode != 200) return '';
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      return (body['role'] ?? '').toString();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// POST /user/select-role { phoneNumber, role } — saves the choice, sets the
+  /// admin remark (Owner / Tenant) and sends the matching WhatsApp message.
+  Future<bool> selectUserRole(String plainPhone, String role) async {
+    try {
+      final d = plainPhone.replaceAll(RegExp(r'\D'), '');
+      final phone = d.length > 10 ? d.substring(d.length - 10) : d;
+      final res = await _client.post(
+        Uri.parse('${ApiConfig.baseUrl}/user/select-role'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'phoneNumber': phone, 'role': role}),
+      );
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// POST /user/role-skip { phoneNumber } — the pop-up was closed without a
+  /// choice: the server sends ONE WhatsApp message with both Owner and Tenant
+  /// buttons (at most once a day; nothing if a role is already saved).
+  Future<void> skipUserRole(String plainPhone) async {
+    try {
+      final d = plainPhone.replaceAll(RegExp(r'\D'), '');
+      final phone = d.length > 10 ? d.substring(d.length - 10) : d;
+      await _client.post(
+        Uri.parse('${ApiConfig.baseUrl}/user/role-skip'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'phoneNumber': phone}),
+      );
+    } catch (_) {/* best-effort */}
+  }
+
   /// GET /fetch-data-on-demand-rent?rentId= -> { user: {...} }
   Future<Property> fetchPropertyDetail(String rentId) async {
     final res =
