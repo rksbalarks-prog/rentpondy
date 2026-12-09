@@ -157,7 +157,7 @@ const StayFinder = () => {
 
   const saveCap = async () => {
     try {
-      await axios.put(`${API_URL}/admin/platform-config`, { stayFinderCap: Number(capInput) });
+      await axios.put(`${API_URL}/platform-config/admin`, { stayFinderCap: Number(capInput) });
       loadStatus();
       setSearchMsg('Monthly limit saved.');
     } catch (err) {

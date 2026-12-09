@@ -189,7 +189,7 @@ const TouristScrape = () => {
 
   const saveCaps = async () => {
     try {
-      await axios.put(`${API_URL}/admin/platform-config`, { touristCap: Number(caps.touristCap), touristPhotoCap: Number(caps.touristPhotoCap) });
+      await axios.put(`${API_URL}/platform-config/admin`, { touristCap: Number(caps.touristCap), touristPhotoCap: Number(caps.touristPhotoCap) });
       setMsg('Monthly limits saved.'); loadStatus();
     } catch (e) { setError((e.response && e.response.data && e.response.data.message) || 'Could not save the limits.'); }
   };

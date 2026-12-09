@@ -9,8 +9,8 @@
  *
  * Routes (mounted under /PPC):
  *   GET /platform-config                 public: { chennaiEnabled, bases }
- *   GET /admin/platform-config           admin token
- *   PUT /admin/platform-config           admin token: { chennaiEnabled?, stayFinderCap?, touristCap?, touristPhotoCap? }
+ *   GET /platform-config/admin           admin token (also /admin/platform-config, shadowed by GET /admin/:id)
+ *   PUT /platform-config/admin           admin token: { chennaiEnabled?, stayFinderCap?, touristCap?, touristPhotoCap? }
  */
 const express = require('express');
 const mongoose = require('mongoose');
@@ -77,7 +77,9 @@ router.get('/platform-config', async (req, res) => {
   }
 });
 
-router.get('/admin/platform-config', requireAdmin, async (req, res) => {
+// '/platform-config/admin' first: GET /admin/:id (Admin/AdminRouter.js) is mounted earlier and
+// swallowed GET /admin/platform-config (500 Cast to ObjectId, 9 Dec 2026).
+router.get(['/platform-config/admin', '/admin/platform-config'], requireAdmin, async (req, res) => {
   try {
     res.json(await getSettings());
   } catch (e) {
@@ -85,7 +87,7 @@ router.get('/admin/platform-config', requireAdmin, async (req, res) => {
   }
 });
 
-router.put('/admin/platform-config', requireAdmin, async (req, res) => {
+router.put(['/platform-config/admin', '/admin/platform-config'], requireAdmin, async (req, res) => {
   try {
     const body = req.body || {};
     const set = {

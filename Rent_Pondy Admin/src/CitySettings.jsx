@@ -22,7 +22,7 @@ const CitySettings = () => {
     setLoading(true);
     setError('');
     try {
-      const res = await axios.get(`${API_URL}/admin/platform-config`);
+      const res = await axios.get(`${API_URL}/platform-config/admin`);
       setSettings(res.data);
     } catch (err) {
       setError('Failed to load the city settings.');
@@ -44,7 +44,7 @@ const CitySettings = () => {
     setError('');
     setSavedMsg('');
     try {
-      const res = await axios.put(`${API_URL}/admin/platform-config`, { chennaiEnabled: value });
+      const res = await axios.put(`${API_URL}/platform-config/admin`, { chennaiEnabled: value });
       setSettings(res.data);
       setSavedMsg(`Chennai section turned ${value ? 'ON' : 'OFF'}.`);
     } catch (err) {
