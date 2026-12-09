@@ -260,7 +260,11 @@ module.exports = function makePp(kit) {
 
   // ── events from PP's backend: payment results, photos finished, app choice ─
   async function sendRoleTemplate(bot, s, phone10, role, key) {
-    const tid = String((role === 'seller' ? process.env.PP_ROLE_SELLER_TEMPLATE_ID : process.env.PP_ROLE_BUYER_TEMPLATE_ID) || '').trim();
+    // 'both' = the app / website pop-up was closed without choosing (owner,
+    // 9 Dec 2026): one message with Seller + Buyer buttons (pp_hi_ta_1).
+    const tid = String((role === 'seller' ? process.env.PP_ROLE_SELLER_TEMPLATE_ID
+      : role === 'buyer' ? process.env.PP_ROLE_BUYER_TEMPLATE_ID
+        : (process.env.PP_ROLE_BOTH_TEMPLATE_ID || '1568158561716031')) || '').trim();
     if (!tid) { await bot.mark(key, 'skipped', 'pp ' + role + ' template not configured'); return { sent: false }; }
     const num = U.key91(phone10);
     if (!/^91\d{10}$/.test(num)) { await bot.mark(key, 'failed', 'bad number'); return { sent: false }; }
@@ -304,7 +308,7 @@ module.exports = function makePp(kit) {
             : head + '\n\nTo make it live for buyers, choose a plan — tap *Pay now* 👇',
             d.live ? [BTN.photos, BTN.fixSeller] : [BTN.payNow, BTN.photos, BTN.fixSeller], key);
         } else if (e.type === 'role') {
-          await sendRoleTemplate(bot, s, e.phone, d.role === 'buyer' ? 'buyer' : 'seller', key);
+          await sendRoleTemplate(bot, s, e.phone, d.role === 'buyer' ? 'buyer' : d.role === 'both' ? 'both' : 'seller', key);
         }
       } catch (err) {
         bot.say('  pp event ' + e.type + ' failed: ' + err.message);
