@@ -280,7 +280,13 @@ class _PayUCheckoutScreenState extends State<PayUCheckoutScreen> {
     if (_finished) return;
     final u = url.toLowerCase();
     PayUOutcome? outcome;
-    if (u.contains('payment-success') ||
+    if (u.contains('stay-payment-result')) {
+      // Stay Owners Plan: the server grants the plan, then lands on
+      // /stay-payment-result?status=success|failure.
+      outcome = Uri.tryParse(url)?.queryParameters['status'] == 'success'
+          ? PayUOutcome.success
+          : PayUOutcome.failure;
+    } else if (u.contains('payment-success') ||
         u.contains('points-payment-success') ||
         u.contains('payu/success')) {
       outcome = PayUOutcome.success;

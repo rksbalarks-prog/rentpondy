@@ -19,6 +19,9 @@ import 'screens/points_history_screen.dart';
 import 'screens/points_plans_screen.dart';
 import 'screens/pricing_plans_screen.dart';
 import 'screens/sort_property_screen.dart';
+import 'screens/stays/add_stay_screen.dart';
+import 'screens/stays/stay_list_screen.dart';
+import 'screens/stays/stay_owners_plan_screen.dart';
 import 'screens/tenant_assistance_screen.dart';
 import 'screens/tenant_search_screen.dart';
 import 'screens/tenant_list_screen.dart';
@@ -51,6 +54,14 @@ Widget screenForRoute(String route, String title) {
       return const MyProfileScreen();
     case '/notification':
       return const NotificationsScreen();
+    // Tourist Place (Place To Stay)
+    case '/exclusiveDetail':
+    case '/exclusive-location':
+      return const StayListScreen();
+    case '/add-stay':
+      return const AddStayScreen();
+    case '/stay-owners-plan':
+      return const StayOwnersPlanScreen();
     case '/points-plans':
       return const PointsPlansScreen();
     case '/add-plan':
