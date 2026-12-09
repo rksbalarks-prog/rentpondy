@@ -12,6 +12,8 @@ class Assets {
   // Branding
   static const String logo = '${_base}rentpondylogo.png';
   static const String loginBg = '${_base}loo.PNG';
+  /// Login background: Pondicherry promenade at sunset (login design, 9 Dec 2026).
+  static const String loginPromenade = '${_base}login_promenade.jpg';
   static const String otpBanner = '${_base}otp_img.jpeg';
   static const String bottomNavBg = '${_base}bottomimg.png';
 

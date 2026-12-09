@@ -127,8 +127,8 @@ const Map<String, Map<String, String>> kStrings = {
     'ta': 'உங்கள் சொத்தை திருத்த அல்லது சேர்க்க  '
   },
   'login.mobileHint': {
-    'en': 'Enter Mobile No (10 digits)',
-    'ta': 'கைபேசி எண்ணை உள்ளிடவும் (10 இலக்கங்கள்)'
+    'en': 'Enter 10-digit number',
+    'ta': '10 இலக்க எண்ணை உள்ளிடவும்'
   },
   'login.invalidPhone': {
     'en': 'Please enter a valid 10-digit phone number.',
@@ -150,6 +150,14 @@ const Map<String, Map<String, String>> kStrings = {
   'login.enterOtp': {'en': 'Enter OTP', 'ta': 'OTP ஐ உள்ளிடவும்'},
   'login.verifying': {'en': 'VERIFYING...', 'ta': 'சரிபார்க்கிறது...'},
   'login.verifyOtp': {'en': 'VERIFY OTP', 'ta': 'OTP சரிபார்க்க'},
+  // Login design (9 Dec 2026): the white card on the promenade photo
+  'login.cardTitle': {'en': 'Login to Your Account', 'ta': 'உங்கள் கணக்கில் உள்நுழையவும்'},
+  'login.cardSub': {
+    'en': 'Enter your mobile number to get started.',
+    'ta': 'தொடங்க உங்கள் கைபேசி எண்ணை உள்ளிடவும்.'
+  },
+  'login.mobileLabel': {'en': 'Mobile Number', 'ta': 'கைபேசி எண்'},
+  'login.safe': {'en': 'Safe • Secure • Fast', 'ta': 'பாதுகாப்பு • நம்பகம் • வேகம்'},
   'login.resendIn': {
     'en': 'Resend OTP in {s} seconds',
     'ta': 'OTP ஐ {s} வினாடிகளில் மீண்டும் அனுப்பவும்'

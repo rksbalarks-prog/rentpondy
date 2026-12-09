@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../constants/assets.dart';
@@ -25,6 +26,8 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _phoneCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
+  // Only for the field's focused look (green border + ring).
+  final _phoneFocus = FocusNode();
 
   bool _otpSent = false;
   bool _loading = false;
@@ -34,9 +37,18 @@ class _LoginScreenState extends State<LoginScreen> {
   ApiService get _api => context.read<AppState>().api;
 
   @override
+  void initState() {
+    super.initState();
+    _phoneFocus.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   void dispose() {
     _phoneCtrl.dispose();
     _otpCtrl.dispose();
+    _phoneFocus.dispose();
     _ticker?.cancel();
     OtpAutofill.stop();
     super.dispose();
@@ -174,6 +186,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: _LoginLook.scrim,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 470),
@@ -183,151 +196,379 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // ---- Phone entry ----
+  // ---- Phone entry (design of 9 Dec 2026: promenade photo + white card) ----
   Widget _buildPhoneView() {
-    return Container(
-      decoration: const BoxDecoration(
-        image: DecorationImage(
-          image: AssetImage(Assets.loginBg),
-          fit: BoxFit.cover,
-        ),
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: [
-              const SizedBox(height: 24),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(context.tr('login.welcomeBack'),
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 30,
-                                fontWeight: FontWeight.bold)),
-                        Text(context.tr('login.loginToContinue'),
-                            style: const TextStyle(color: Color(0xFF989EA0))),
-                      ],
-                    ),
-                  ),
-                  const LanguageToggle(onSurface: true),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(Assets.loginPromenade,
+              fit: BoxFit.cover, alignment: Alignment.center),
+          // Readability scrim: dark top and bottom, lighter middle.
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  _LoginLook.scrim.withValues(alpha: 0.75),
+                  _LoginLook.scrim.withValues(alpha: 0.30),
+                  _LoginLook.scrim.withValues(alpha: 0.80),
                 ],
               ),
-              const Spacer(),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Image.asset(Assets.logo, height: 100, width: 100),
-              ),
-              const SizedBox(height: 8),
-              const Text('Rent Pondy',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 32,
-                      color: AppColors.primary,
-                      letterSpacing: 1.5)),
-              const SizedBox(height: 2),
-              Text(context.tr('login.tagline'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 16)),
-              const SizedBox(height: 20),
-              _phoneField(),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: 180,
-                height: 46,
-                child: ElevatedButton(
-                  onPressed: _loading ? null : _sendOtp,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor:
-                        _loading ? Colors.grey : AppColors.primary,
-                    side: const BorderSide(color: AppColors.primary, width: 2),
+            ),
+          ),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _header(),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: _loginCard(),
+                      ),
+                      _footer(),
+                    ],
                   ),
-                  child: Text(
-                      _loading
-                          ? context.tr('login.loggingIn')
-                          : context.tr('login.loginBtn'),
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: 16)),
                 ),
               ),
-              const Spacer(),
-              Text.rich(
-                TextSpan(
-                  text: context.tr('login.editOrAdd'),
-                  style: const TextStyle(color: Colors.white),
-                  children: const [
-                    TextSpan(
-                      text: 'Rent Pondy',
-                      style: TextStyle(
-                          color: Color(0xFF16C616),
-                          fontWeight: FontWeight.bold),
-                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _header() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.tr('login.welcomeBack'),
+                        style: GoogleFonts.instrumentSans(
+                            color: Colors.white,
+                            fontSize: 28,
+                            height: 34 / 28,
+                            letterSpacing: -0.4,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(context.tr('login.loginToContinue'),
+                        style: GoogleFonts.alata(
+                            color: Colors.white.withValues(alpha: 0.95),
+                            fontSize: 14,
+                            height: 20 / 14)),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(width: 16),
+              // EN | த on a frosted dark pill
               Container(
-                width: 140,
-                height: 2,
-                color: AppColors.orangeRed,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: _LoginLook.scrim.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+                ),
+                child: const LanguageToggle(onSurface: true, height: 30),
               ),
-              const SizedBox(height: 16),
             ],
           ),
-        ),
+        ],
+      ),
+    );
+  }
+
+  Widget _loginCard() {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.8)),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x59000000), blurRadius: 50, offset: Offset(0, 25)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Brand band
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            decoration: BoxDecoration(
+              color: _LoginLook.greenSoft,
+              border: Border(
+                  bottom: BorderSide(
+                      color: _LoginLook.green.withValues(alpha: 0.2))),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Color(0x14000000),
+                          blurRadius: 2,
+                          offset: Offset(0, 1)),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.asset(Assets.logo, fit: BoxFit.contain),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Rent Pondy',
+                          style: GoogleFonts.instrumentSans(
+                              color: _LoginLook.greenInk,
+                              fontSize: 20,
+                              height: 26 / 20,
+                              letterSpacing: -0.2,
+                              fontWeight: FontWeight.w700)),
+                      Text(context.tr('login.tagline'),
+                          style: GoogleFonts.alata(
+                              color: _LoginLook.greenInk.withValues(alpha: 0.9),
+                              fontSize: 14,
+                              height: 20 / 14)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Form
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(context.tr('login.cardTitle'),
+                    style: GoogleFonts.instrumentSans(
+                        color: _LoginLook.ink,
+                        fontSize: 20,
+                        height: 26 / 20,
+                        letterSpacing: -0.2,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text(context.tr('login.cardSub'),
+                    style: GoogleFonts.alata(
+                        color: _LoginLook.inkSoft, fontSize: 14, height: 20 / 14)),
+                const SizedBox(height: 16),
+                Text(context.tr('login.mobileLabel'),
+                    style: GoogleFonts.instrumentSans(
+                        color: _LoginLook.ink,
+                        fontSize: 12,
+                        height: 16 / 12,
+                        letterSpacing: 0.1,
+                        fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                _phoneField(),
+                const SizedBox(height: 16),
+                _loginButton(),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.verified_user,
+                        size: 16, color: _LoginLook.greenDark),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(context.tr('login.safe'),
+                          style: GoogleFonts.instrumentSans(
+                              color: _LoginLook.inkSoft,
+                              fontSize: 12,
+                              height: 16 / 12,
+                              letterSpacing: 0.1,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _phoneField() {
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 360),
+    final focused = _phoneFocus.hasFocus;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      constraints: const BoxConstraints(minHeight: 56),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: const Color(0xFFF5F5F5),
-        borderRadius: BorderRadius.circular(8),
+        color: focused ? Colors.white : _LoginLook.fieldBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: focused ? _LoginLook.green : _LoginLook.outline),
+        boxShadow: focused
+            ? [
+                BoxShadow(
+                    color: _LoginLook.green.withValues(alpha: 0.2),
+                    spreadRadius: 2),
+              ]
+            : const [],
       ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: const BoxDecoration(
-              border: Border(right: BorderSide(color: Color(0xFFE0E0E0))),
-            ),
-            child: const Row(
-              children: [
-                Text('🇮🇳', style: TextStyle(fontSize: 16)),
-                SizedBox(width: 6),
-                Text('+91',
-                    style: TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600)),
-              ],
-            ),
-          ),
-          Expanded(
-            child: TextField(
-              controller: _phoneCtrl,
-              keyboardType: TextInputType.phone,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(10),
-              ],
-              style: const TextStyle(
-                  color: Color(0xFF222222), fontWeight: FontWeight.w600),
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 14),
-                hintText: context.tr('login.mobileHint'),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: const BoxDecoration(
+                color: _LoginLook.prefixBg,
+                border: Border(right: BorderSide(color: _LoginLook.outline)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const _IndiaFlag(),
+                  const SizedBox(width: 8),
+                  Text('+91',
+                      style: GoogleFonts.splineSansMono(
+                          color: _LoginLook.ink,
+                          fontSize: 16,
+                          letterSpacing: 0.5,
+                          fontWeight: FontWeight.w500)),
+                ],
               ),
             ),
+            Expanded(
+              child: Center(
+                child: TextField(
+                  controller: _phoneCtrl,
+                  focusNode: _phoneFocus,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(10),
+                  ],
+                  style: GoogleFonts.splineSansMono(
+                      color: _LoginLook.ink,
+                      fontSize: 16,
+                      letterSpacing: 0.5,
+                      fontWeight: FontWeight.w500),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 12),
+                    hintText: context.tr('login.mobileHint'),
+                    hintStyle: GoogleFonts.alata(
+                        color: _LoginLook.inkSoft, fontSize: 14),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _loginButton() {
+    return SizedBox(
+      height: 52,
+      child: ElevatedButton(
+        onPressed: _loading ? null : _sendOtp,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _LoginLook.greenDark,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: _LoginLook.greenDark.withValues(alpha: 0.6),
+          disabledForegroundColor: Colors.white,
+          elevation: 6,
+          shadowColor: _LoginLook.greenDark.withValues(alpha: 0.5),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                _loading
+                    ? context.tr('login.loggingIn')
+                    : context.tr('login.loginBtn'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.instrumentSans(
+                    fontSize: 15,
+                    letterSpacing: 1.5,
+                    fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (!_loading) ...[
+              const SizedBox(width: 8),
+              const Icon(Icons.arrow_forward, size: 20),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _footer() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.8)),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x33000000), blurRadius: 15, offset: Offset(0, 8)),
+          ],
+        ),
+        child: Text.rich(
+          TextSpan(
+            text: '${context.tr('login.editOrAdd').trim()}  ',
+            style: GoogleFonts.alata(
+                color: _LoginLook.inkSoft, fontSize: 14, height: 20 / 14),
+            children: [
+              TextSpan(
+                text: 'Rent Pondy',
+                style: GoogleFonts.instrumentSans(
+                    color: _LoginLook.greenDark,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600),
+              ),
+            ],
           ),
-        ],
+          textAlign: TextAlign.center,
+        ),
       ),
     );
   }
@@ -422,6 +663,58 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Colours of the login design (9 Dec 2026).
+class _LoginLook {
+  static const scrim = Color(0xFF0B1117);
+  static const green = Color(0xFF00A651);
+  static const greenDark = Color(0xFF008443);
+  static const greenSoft = Color(0xFFE6F5EC);
+  static const greenInk = Color(0xFF003917);
+  static const ink = Color(0xFF171923);
+  static const inkSoft = Color(0xFF727684);
+  static const outline = Color(0xFFD5DCE0);
+  static const fieldBg = Color(0xFFF7F9F8);
+  static const prefixBg = Color(0xFFEFF3F0);
+}
+
+/// Small Indian flag for the +91 box.
+class _IndiaFlag extends StatelessWidget {
+  const _IndiaFlag();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 24,
+      height: 16,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(2),
+        boxShadow: const [
+          BoxShadow(color: Color(0x22000000), blurRadius: 1, offset: Offset(0, 1)),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Column(children: const [
+            Expanded(child: ColoredBox(color: Color(0xFFFF9933), child: SizedBox.expand())),
+            Expanded(child: ColoredBox(color: Colors.white, child: SizedBox.expand())),
+            Expanded(child: ColoredBox(color: Color(0xFF138808), child: SizedBox.expand())),
+          ]),
+          Container(
+            width: 4,
+            height: 4,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFF000080), width: 0.6),
+            ),
+          ),
+        ],
       ),
     );
   }
