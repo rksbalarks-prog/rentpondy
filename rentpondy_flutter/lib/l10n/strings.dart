@@ -158,6 +158,27 @@ const Map<String, Map<String, String>> kStrings = {
   },
   'login.mobileLabel': {'en': 'Mobile Number', 'ta': 'கைபேசி எண்'},
   'login.safe': {'en': 'Safe • Secure • Fast', 'ta': 'பாதுகாப்பு • நம்பகம் • வேகம்'},
+  // OTP page design (10 Dec 2026)
+  'login.backToLogin': {'en': 'Back to login', 'ta': 'உள்நுழைவுக்குத் திரும்பு'},
+  'login.verifyTitle': {'en': 'Verify Your Number', 'ta': 'உங்கள் எண்ணைச் சரிபார்க்கவும்'},
+  'login.codeSentTo': {'en': '6-digit code sent to', 'ta': '6 இலக்க OTP அனுப்பப்பட்ட எண்:'},
+  'login.edit': {'en': 'Edit', 'ta': 'மாற்று'},
+  'login.otpCardTitle': {
+    'en': 'Enter Verification Code',
+    'ta': 'சரிபார்ப்புக் குறியீட்டை உள்ளிடவும்'
+  },
+  'login.otpCardSub': {
+    'en': 'Enter the 6-digit OTP sent via SMS to continue.',
+    'ta': 'தொடர, SMS-இல் வந்த 6 இலக்க OTP-ஐ உள்ளிடவும்.'
+  },
+  'login.otpIncomplete': {
+    'en': 'Please enter all 6 digits of your verification code.',
+    'ta': 'OTP-இன் 6 இலக்கங்களையும் உள்ளிடவும்.'
+  },
+  'login.noCode': {'en': "Didn't receive the code?", 'ta': 'OTP வரவில்லையா?'},
+  'login.resendInShort': {'en': 'Resend in {t}', 'ta': '{t}-இல் மீண்டும் அனுப்பலாம்'},
+  'login.resendShort': {'en': 'Resend OTP', 'ta': 'மீண்டும் அனுப்பு'},
+  'login.verifyContinue': {'en': 'VERIFY & CONTINUE', 'ta': 'சரிபார்த்து தொடரவும்'},
 
   // ── "Owner or Tenant?" after login (widgets/role_prompt.dart) ─────────
   'role.title': {'en': 'Welcome to Rent Pondy 👋', 'ta': 'Rent Pondy-க்கு வரவேற்கிறோம் 👋'},

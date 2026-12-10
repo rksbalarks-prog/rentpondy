@@ -28,6 +28,11 @@ class _LoginScreenState extends State<LoginScreen> {
   final _otpCtrl = TextEditingController();
   // Only for the field's focused look (green border + ring).
   final _phoneFocus = FocusNode();
+  // The 6 OTP boxes are drawn over one hidden field (paste + auto read work).
+  final _otpFocus = FocusNode();
+  String? _otpError;
+
+  static const _otpLen = 6;
 
   bool _otpSent = false;
   bool _loading = false;
@@ -39,9 +44,13 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _phoneFocus.addListener(() {
+    void repaint() {
       if (mounted) setState(() {});
-    });
+    }
+
+    _phoneFocus.addListener(repaint);
+    _otpFocus.addListener(repaint);
+    _otpCtrl.addListener(repaint);
   }
 
   @override
@@ -49,6 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _phoneCtrl.dispose();
     _otpCtrl.dispose();
     _phoneFocus.dispose();
+    _otpFocus.dispose();
     _ticker?.cancel();
     OtpAutofill.stop();
     super.dispose();
@@ -93,9 +103,11 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       await _api.sendOtp(phone);
       if (!mounted) return;
+      _otpCtrl.clear();
       setState(() {
         _otpSent = true;
         _loading = false;
+        _otpError = null;
       });
       _startTimer();
       _autoRead();
@@ -118,20 +130,37 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _verifyOtp() async {
     final otp = _otpCtrl.text.trim();
-    if (otp.isEmpty) {
-      _toast(context.trRead('login.enterOtpErr'), error: true);
+    if (otp.length != _otpLen) {
+      setState(() => _otpError = context.trRead('login.otpIncomplete'));
+      _otpFocus.requestFocus();
       return;
     }
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _otpError = null;
+    });
     try {
       await _api.verifyOtp(_phoneCtrl.text.trim(), otp);
       if (!mounted) return;
       await context.read<AppState>().login(_phoneCtrl.text.trim());
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loading = false);
-      _showFailure(e.toString());
+      // Wrong / expired code: shown under the boxes, not in a pop-up.
+      setState(() {
+        _loading = false;
+        _otpError = e.toString();
+      });
     }
+  }
+
+  /// Back to the number page (back arrow, Edit chip, phone Back button).
+  void _backToPhone() {
+    OtpAutofill.stop();
+    _otpFocus.unfocus();
+    setState(() {
+      _otpSent = false;
+      _otpError = null;
+    });
   }
 
   Future<void> _resend() async {
@@ -139,6 +168,8 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await _api.sendOtp(_phoneCtrl.text.trim());
       if (!mounted) return;
+      _otpCtrl.clear();
+      setState(() => _otpError = null);
       _startTimer();
       _autoRead();
       _toast(context.trRead('login.otpResent'));
@@ -185,19 +216,27 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _LoginLook.scrim,
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 470),
-          child: _otpSent ? _buildOtpView() : _buildPhoneView(),
+    return PopScope(
+      // On the code page the phone's Back button returns to the number page.
+      canPop: !_otpSent,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _otpSent) _backToPhone();
+      },
+      child: Scaffold(
+        backgroundColor: _LoginLook.scrim,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 470),
+            child: _otpSent ? _buildOtpView() : _buildPhoneView(),
+          ),
         ),
       ),
     );
   }
 
-  // ---- Phone entry (design of 9 Dec 2026: promenade photo + white card) ----
-  Widget _buildPhoneView() {
+  /// Promenade photo + readability scrim (dark top and bottom, lighter
+  /// middle), with [children] laid out top / middle / bottom over it.
+  Widget _onPhoto(List<double> scrim, List<Widget> children) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Stack(
@@ -205,16 +244,13 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           Image.asset(Assets.loginPromenade,
               fit: BoxFit.cover, alignment: Alignment.center),
-          // Readability scrim: dark top and bottom, lighter middle.
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  _LoginLook.scrim.withValues(alpha: 0.75),
-                  _LoginLook.scrim.withValues(alpha: 0.30),
-                  _LoginLook.scrim.withValues(alpha: 0.80),
+                  for (final a in scrim) _LoginLook.scrim.withValues(alpha: a),
                 ],
               ),
             ),
@@ -227,14 +263,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   constraints: BoxConstraints(minHeight: box.maxHeight),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _header(),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: _loginCard(),
-                      ),
-                      _footer(),
-                    ],
+                    children: children,
                   ),
                 ),
               ),
@@ -243,6 +272,18 @@ class _LoginScreenState extends State<LoginScreen> {
         ],
       ),
     );
+  }
+
+  // ---- Phone entry (design of 9 Dec 2026: promenade photo + white card) ----
+  Widget _buildPhoneView() {
+    return _onPhoto(const [0.75, 0.30, 0.80], [
+      _header(),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: _loginCard(),
+      ),
+      _footer(),
+    ]);
   }
 
   Widget _header() {
@@ -573,95 +614,395 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // ---- OTP entry ----
+  // ---- OTP entry (design of 10 Dec 2026: same photo, white code card) ----
   Widget _buildOtpView() {
-    return Container(
-      color: Colors.white,
-      child: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
+    return _onPhoto(const [0.80, 0.45, 0.85], [
+      _otpHeader(),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: _otpCard(),
+      ),
+      const SizedBox(height: 12),
+    ]);
+  }
+
+  Widget _otpHeader() {
+    final phone = _phoneCtrl.text.trim();
+    final shown =
+        phone.length == 10 ? '${phone.substring(0, 5)} ${phone.substring(5)}' : phone;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Container(
-                height: 260,
-                width: double.infinity,
-                color: const Color(0xFFFEFF7F),
-                child: Image.asset(Assets.otpBanner, fit: BoxFit.cover),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('${context.tr('login.loginNumber')} ${_phoneCtrl.text}',
-                      style: const TextStyle(color: AppColors.orangeRed)),
-                  IconButton(
-                    onPressed: () {
-                      OtpAutofill.stop();
-                      setState(() => _otpSent = false);
-                    },
-                    icon: const Icon(Icons.edit,
-                        color: AppColors.primary, size: 22),
-                  ),
-                ],
-              ),
-              Text(context.tr('login.otpSentMobile'),
-                  style: const TextStyle(color: Colors.grey)),
-              const SizedBox(height: 24),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40),
-                child: TextField(
-                  controller: _otpCtrl,
-                  keyboardType: TextInputType.number,
-                  autofillHints: const [AutofillHints.oneTimeCode],
-                  textAlign: TextAlign.center,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF474747),
-                      fontSize: 18,
-                      letterSpacing: 4),
-                  decoration: InputDecoration(
-                    hintText: context.tr('login.enterOtp'),
-                    hintStyle: const TextStyle(
-                        color: Colors.grey, letterSpacing: 0, fontSize: 15),
-                    enabledBorder: const UnderlineInputBorder(
-                        borderSide: BorderSide(color: Color(0xFF474747))),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton(
-                    onPressed: _loading ? null : _verifyOtp,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor:
-                          _loading ? Colors.grey : AppColors.primary,
+              // Back to the number page
+              Semantics(
+                button: true,
+                label: context.tr('login.backToLogin'),
+                child: Material(
+                  color: _LoginLook.scrim.withValues(alpha: 0.6),
+                  shape: CircleBorder(
+                      side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.25))),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _loading ? null : _backToPhone,
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Icon(Icons.arrow_back,
+                          color: Colors.white, size: 20),
                     ),
-                    child: Text(
-                        _loading
-                            ? context.tr('login.verifying')
-                            : context.tr('login.verifyOtp'),
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              if (_timer > 0)
-                Text(
-                    context.tr('login.resendIn').replaceFirst('{s}', '$_timer'),
-                    style: const TextStyle(color: AppColors.textGrey))
-              else
-                TextButton(
-                  onPressed: _resend,
-                  child: Text(context.tr('login.resendOtp'),
-                      style: const TextStyle(color: AppColors.primary)),
+              const SizedBox(width: 8),
+              // Compact brand pill
+              Expanded(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.8)),
+                      boxShadow: const [
+                        BoxShadow(
+                            color: Color(0x26000000),
+                            blurRadius: 6,
+                            offset: Offset(0, 3)),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(5),
+                          child: Image.asset(Assets.logo,
+                              width: 20, height: 20, fit: BoxFit.contain),
+                        ),
+                        const SizedBox(width: 8),
+                        Text.rich(
+                          TextSpan(
+                            text: 'Rent ',
+                            style: GoogleFonts.instrumentSans(
+                                color: _LoginLook.ink,
+                                fontSize: 15,
+                                height: 20 / 15,
+                                letterSpacing: 0.2,
+                                fontWeight: FontWeight.w600),
+                            children: const [
+                              TextSpan(
+                                  text: 'Pondy',
+                                  style:
+                                      TextStyle(color: _LoginLook.greenDark)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              const SizedBox(height: 20),
+              ),
+              const SizedBox(width: 8),
+              // EN | த on a frosted dark pill
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: _LoginLook.scrim.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(999),
+                  border:
+                      Border.all(color: Colors.white.withValues(alpha: 0.25)),
+                ),
+                child: const LanguageToggle(onSurface: true, height: 30),
+              ),
             ],
           ),
+          const SizedBox(height: 24),
+          Text(context.tr('login.verifyTitle'),
+              style: GoogleFonts.instrumentSans(
+                  color: Colors.white,
+                  fontSize: 28,
+                  height: 34 / 28,
+                  letterSpacing: -0.4,
+                  fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              Text.rich(
+                TextSpan(
+                  text: '${context.tr('login.codeSentTo')} ',
+                  style: GoogleFonts.alata(
+                      color: Colors.white.withValues(alpha: 0.95),
+                      fontSize: 14,
+                      height: 20 / 14),
+                  children: [
+                    TextSpan(
+                      text: '+91 $shown',
+                      style: GoogleFonts.splineSansMono(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ),
+              // Edit chip
+              Material(
+                color: _LoginLook.scrim.withValues(alpha: 0.65),
+                shape: StadiumBorder(
+                    side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.25))),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _loading ? null : _backToPhone,
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    child: Text(context.tr('login.edit'),
+                        style: GoogleFonts.instrumentSans(
+                            color: _LoginLook.greenBright,
+                            fontSize: 12,
+                            height: 16 / 12,
+                            letterSpacing: 0.2,
+                            fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _otpCard() {
+    final label = GoogleFonts.instrumentSans(
+        fontSize: 12,
+        height: 16 / 12,
+        letterSpacing: 0.1,
+        fontWeight: FontWeight.w600);
+    final resendLabel = _timer > 0
+        ? context
+            .tr('login.resendInShort')
+            .replaceFirst('{t}', '0:${_timer.toString().padLeft(2, '0')}')
+        : context.tr('login.resendShort');
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.8)),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x59000000), blurRadius: 50, offset: Offset(0, 25)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(context.tr('login.otpCardTitle'),
+              style: GoogleFonts.instrumentSans(
+                  color: _LoginLook.ink,
+                  fontSize: 20,
+                  height: 26 / 20,
+                  letterSpacing: -0.2,
+                  fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(context.tr('login.otpCardSub'),
+              style: GoogleFonts.alata(
+                  color: _LoginLook.inkSoft, fontSize: 14, height: 20 / 14)),
+          const SizedBox(height: 24),
+          _otpBoxes(),
+          if (_otpError != null) ...[
+            const SizedBox(height: 8),
+            Text(_otpError!,
+                style: GoogleFonts.alata(
+                    color: _LoginLook.error, fontSize: 14, height: 20 / 14)),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(context.tr('login.noCode'),
+                    style: GoogleFonts.alata(
+                        color: _LoginLook.inkSoft,
+                        fontSize: 14,
+                        height: 20 / 14)),
+              ),
+              TextButton(
+                onPressed: _timer > 0 || _loading ? null : _resend,
+                style: TextButton.styleFrom(
+                  foregroundColor: _LoginLook.greenDark,
+                  disabledForegroundColor: _LoginLook.greenDark,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(resendLabel,
+                    style: label.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()])),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          _verifyButton(),
+          const SizedBox(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.verified_user,
+                  size: 16, color: _LoginLook.greenDark),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(context.tr('login.safe'),
+                    style: label.copyWith(color: _LoginLook.inkSoft)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Six code boxes over one invisible field: typing, paste, Backspace and
+  /// the SMS auto read all go through [_otpCtrl].
+  Widget _otpBoxes() {
+    final code = _otpCtrl.text;
+    final focused = _otpFocus.hasFocus;
+    final active = code.length.clamp(0, _otpLen - 1);
+    return Semantics(
+      label: context.tr('login.otpCardTitle'),
+      child: SizedBox(
+        height: 56,
+        child: Stack(
+          children: [
+            Row(
+              children: [
+                for (var i = 0; i < _otpLen; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: _otpBox(
+                      i < code.length ? code[i] : null,
+                      focused && i == active,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            Positioned.fill(
+              child: Opacity(
+                opacity: 0,
+                child: TextField(
+                  controller: _otpCtrl,
+                  focusNode: _otpFocus,
+                  autofocus: true,
+                  showCursor: false,
+                  keyboardType: TextInputType.number,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(_otpLen),
+                  ],
+                  decoration: const InputDecoration.collapsed(hintText: ''),
+                  onChanged: (v) {
+                    if (_otpError != null) setState(() => _otpError = null);
+                    // All six typed: check it straight away.
+                    if (v.length == _otpLen && !_loading) _verifyOtp();
+                  },
+                  onSubmitted: (_) => _verifyOtp(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _otpBox(String? digit, bool active) {
+    final err = _otpError != null && !active;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: active ? Colors.white : _LoginLook.fieldBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: active
+                ? _LoginLook.green
+                : err
+                    ? _LoginLook.error.withValues(alpha: 0.5)
+                    : _LoginLook.outline),
+        boxShadow: active
+            ? [
+                BoxShadow(
+                    color: _LoginLook.green.withValues(alpha: 0.22),
+                    spreadRadius: 2),
+              ]
+            : const [],
+      ),
+      child: Text(
+        digit ?? '•',
+        style: GoogleFonts.splineSansMono(
+            color: digit == null ? _LoginLook.inkSoft : _LoginLook.ink,
+            fontSize: 20,
+            height: 26 / 20,
+            fontWeight: FontWeight.w500),
+      ),
+    );
+  }
+
+  Widget _verifyButton() {
+    return SizedBox(
+      height: 52,
+      child: ElevatedButton(
+        onPressed: _loading ? null : _verifyOtp,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _LoginLook.greenDark,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: _LoginLook.greenDark.withValues(alpha: 0.6),
+          disabledForegroundColor: Colors.white,
+          elevation: 6,
+          shadowColor: _LoginLook.greenDark.withValues(alpha: 0.5),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                _loading
+                    ? context.tr('login.verifying')
+                    : context.tr('login.verifyContinue'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.instrumentSans(
+                    fontSize: 15,
+                    letterSpacing: 1.5,
+                    fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _loading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.check_circle, size: 20),
+          ],
         ),
       ),
     );
@@ -672,6 +1013,8 @@ class _LoginScreenState extends State<LoginScreen> {
 class _LoginLook {
   static const scrim = Color(0xFF0B1117);
   static const green = Color(0xFF00A651);
+  static const greenBright = Color(0xFF5ADF82);
+  static const error = Color(0xFFBA1A1A);
   static const greenDark = Color(0xFF008443);
   static const greenSoft = Color(0xFFE6F5EC);
   static const greenInk = Color(0xFF003917);
