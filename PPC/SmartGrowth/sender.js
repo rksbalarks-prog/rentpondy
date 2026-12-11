@@ -42,8 +42,49 @@ function payload({ templateId, apiCode, campaignName, phones, bodyParams, header
   return p;
 }
 
+/**
+ * Numbers that log in from outside India (app country picker, 11 Dec 2026)
+ * are stored as their last ten digits like everyone else, and every sender
+ * puts 91 in front -- which would message a stranger in India. Drop any
+ * number whose login says another country. Never fatal: on any error the
+ * list goes out unchanged.
+ */
+async function dropForeign(phones) {
+  try {
+    if (!Array.isArray(phones) || !phones.length) return { phones, dropped: [] };
+    const mongoose = require('mongoose');
+    if (!mongoose.modelNames().includes('UserLogin')) return { phones, dropped: [] };
+    const keyOf = (p) => {
+      const d = String(p === undefined || p === null ? '' : p).replace(/\D+/g, '').replace(/^0+/, '');
+      if (d.length === 10) return d;
+      if (d.length === 12 && d.startsWith('91')) return d.slice(2);
+      return '';
+    };
+    const keys = [...new Set(phones.map(keyOf).filter(Boolean))];
+    if (!keys.length) return { phones, dropped: [] };
+    const rows = await mongoose.model('UserLogin').find(
+      { phone: { $in: keys }, countryCode: { $nin: ['+91', 'IN', '91', '', null] } },
+      { phone: 1 }
+    ).lean();
+    if (!rows.length) return { phones, dropped: [] };
+    const foreign = new Set(rows.map((r) => String(r.phone)));
+    const keep = [], dropped = [];
+    for (const p of phones) (foreign.has(keyOf(p)) ? dropped : keep).push(p);
+    if (dropped.length) console.warn('[SmartGrowth] not sent to non-India login(s):', dropped.join(', '));
+    return { phones: keep, dropped };
+  } catch (e) {
+    return { phones, dropped: [] };
+  }
+}
+
 /** Send one template to one or more numbers. Answers the client's { code, data, error } plus ok/msg. */
 async function sendTemplate(opts) {
+  const f = await dropForeign(opts && opts.phones);
+  if (f.dropped.length && !f.phones.length) {
+    const msg = 'Not sent: number is registered outside India';
+    return { code: 0, data: null, error: msg, body: msg, okSend: false, msg };
+  }
+  if (f.dropped.length) opts = { ...opts, phones: f.phones };
   const s = await sg.settings();
   const r = await sg.request('POST', '/send/campaign', payload({ ...opts, apiCode: s.apiCode }));
   const okSend = sg.ok(r);

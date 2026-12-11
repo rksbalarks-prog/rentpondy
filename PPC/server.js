@@ -572,6 +572,24 @@ app.post('/PPC/verify-otp-rent', async (req, res) => {
 // ID token here. We verify the token server-side, confirm the phone matches, run
 // the same banned/deleted guard as send-otp-rent, and upsert the UserLogin record
 // (marking it verified) so the rest of the app behaves exactly like verify-otp-rent.
+// The Rent Pondy Flutter app signs in with its own Firebase project
+// (rentpondy-f0909); the website uses ppc-2-a4437 (the service account's).
+// Checking a token's signature needs only the project id. (11 Dec 2026)
+const FIREBASE_EXTRA_PROJECTS = ['rentpondy-f0909'];
+async function verifyFirebaseIdTokenAny(idToken) {
+  let firstErr;
+  try { return await firebaseAdmin.auth().verifyIdToken(idToken); } catch (e) { firstErr = e; }
+  for (const projectId of FIREBASE_EXTRA_PROJECTS) {
+    const name = 'verify-' + projectId;
+    try {
+      const app = firebaseAdmin.apps.find((a) => a && a.name === name)
+        || firebaseAdmin.initializeApp({ projectId }, name);
+      return await app.auth().verifyIdToken(idToken);
+    } catch (e) { /* try the next project */ }
+  }
+  throw firstErr;
+}
+
 app.post('/PPC/user/firebase-login-rent', async (req, res) => {
   const { idToken, phoneNumber, loginMode = 'app', version, countryCode } = req.body;
 
@@ -581,13 +599,39 @@ app.post('/PPC/user/firebase-login-rent', async (req, res) => {
 
   try {
     // 1. Verify the Firebase ID token (throws if invalid/expired/forged).
-    const decoded = await firebaseAdmin.auth().verifyIdToken(idToken);
+    const decoded = await verifyFirebaseIdTokenAny(idToken);
 
     // 2. The token must be for the same phone number the client claims.
-    const tokenPhoneDigits = (decoded.phone_number || '').replace(/\D/g, '').slice(-10);
-    const phoneDigits = phoneNumber.replace(/\D/g, '').slice(-10);
-    if (!tokenPhoneDigits || tokenPhoneDigits !== phoneDigits) {
+    //    Outside India (app country picker, 11 Dec 2026) the whole number
+    //    must match exactly: country code + national number.
+    const ccDigits = String(countryCode || '+91').replace(/\D/g, '') || '91';
+    const isIndia = ccDigits === '91';
+    const tokenAll = (decoded.phone_number || '').replace(/\D/g, '');
+    const nationalDigits = String(phoneNumber).replace(/\D/g, '').replace(/^0+/, '');
+    const tokenPhoneDigits = tokenAll.slice(-10);
+    const phoneDigits = nationalDigits.slice(-10);
+    if (isIndia) {
+      if (!tokenPhoneDigits || tokenPhoneDigits !== phoneDigits) {
+        return res.status(401).json({ error: 'Phone number does not match verified token' });
+      }
+    } else if (!tokenAll || tokenAll !== ccDigits + nationalDigits || nationalDigits.length < 6) {
       return res.status(401).json({ error: 'Phone number does not match verified token' });
+    }
+
+    // 2b. One record per number key: a foreign number must not take over an
+    //     Indian account with the same digits (or the other way round).
+    const loginCc = isIndia ? '+91' : '+' + ccDigits;
+    //     (India logins keep their old behaviour untouched.)
+    const sameKey = isIndia ? null
+      : await UserLogin.findOne({ phone: phoneDigits }).sort({ loginDate: -1 }).lean();
+    if (sameKey) {
+      const had = String(sameKey.countryCode || '+91');
+      const hadCc = had === 'IN' ? '+91' : had;
+      if (hadCc !== loginCc) {
+        return res.status(409).json({
+          error: 'This number is already registered with another country code (' + hadCc + '). Please contact support.'
+        });
+      }
     }
 
     // 3. Same banned/deleted guard as send-otp-rent.
@@ -621,7 +665,7 @@ app.post('/PPC/user/firebase-login-rent', async (req, res) => {
           phone: phoneDigits,
           otpStatus: 'verified',
           loginDate: new Date(),
-          countryCode: countryCode || '+91',
+          countryCode: isIndia ? (countryCode || '+91') : loginCc,
           loginMode,
           version: version || null,
           status: 'active'
@@ -632,9 +676,10 @@ app.post('/PPC/user/firebase-login-rent', async (req, res) => {
     );
 
     // 5. Same response shape as verify-otp-rent so the frontend proceeds unchanged.
+    //    Pondy Pass (shared login with the other Pondy apps) is India-only.
     res.status(200).json({
       message: 'OTP verified successfully',
-      hubTicket: pondyHub.ticketFor(userLogin.phone), // Pondy Pass (additive; omitted if hub not configured)
+      hubTicket: isIndia ? pondyHub.ticketFor(userLogin.phone) : undefined, // Pondy Pass (additive; omitted if hub not configured)
       user: {
         phone: userLogin.phone,
         countryCode: userLogin.countryCode,
