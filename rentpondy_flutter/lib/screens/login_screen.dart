@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -13,12 +14,15 @@ import '../services/api_service.dart';
 import '../services/otp_autofill.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
+import '../widgets/country_codes.dart';
 import '../widgets/language_toggle.dart';
 import '../widgets/login_app_grid.dart';
 
 /// Phone + OTP login. Ports the active Login.jsx flow: enter a mobile number,
-/// receive an OTP (India / +91 flow), verify, then land on the home shell.
-/// Admin-whitelisted numbers skip OTP (direct-verified).
+/// receive an OTP, verify, then land on the home shell. India (+91) uses the
+/// server's SMS OTP; any other country (owner, 11 Dec 2026) gets a Firebase
+/// Phone Auth SMS and the server checks Firebase's token. Admin-whitelisted
+/// Indian numbers skip OTP (direct-verified).
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -38,6 +42,11 @@ class _LoginScreenState extends State<LoginScreen> {
   static const _otpLen = 6;
 
   bool _otpSent = false;
+  Country _country = kIndia;
+  // Firebase Phone Auth (non-Indian numbers)
+  String? _verificationId;
+  int? _resendToken;
+  bool get _intl => !_country.isIndia;
   bool _loading = false;
   int _timer = 30;
   Timer? _ticker;
@@ -92,6 +101,19 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _sendOtp() async {
     final phone = _phoneCtrl.text.trim();
+    if (_intl) {
+      if (phone.length < _country.min || phone.length > _country.max) {
+        _toast(
+            context
+                .trRead('login.invalidPhoneIntl')
+                .replaceFirst('{n}', _country.min == _country.max
+                    ? '${_country.min}'
+                    : '${_country.min}-${_country.max}'),
+            error: true);
+        return;
+      }
+      return _sendFirebase(phone);
+    }
     if (phone.length != 10) {
       _toast(context.trRead('login.invalidPhone'), error: true);
       return;
@@ -122,6 +144,99 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  /// Non-Indian number: Firebase sends the SMS. On Android it may read the
+  /// code by itself (verificationCompleted) and log straight in.
+  Future<void> _sendFirebase(String phone, {bool resend = false}) async {
+    setState(() => _loading = true);
+    try {
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: '${_country.dial}$phone',
+        forceResendingToken: resend ? _resendToken : null,
+        timeout: const Duration(seconds: 60),
+        verificationCompleted: (cred) => _finishFirebase(cred),
+        verificationFailed: (e) {
+          if (!mounted) return;
+          setState(() => _loading = false);
+          _showFailure(_firebaseError(e));
+        },
+        codeSent: (id, token) {
+          if (!mounted) return;
+          _verificationId = id;
+          _resendToken = token;
+          _otpCtrl.clear();
+          setState(() {
+            _otpSent = true;
+            _loading = false;
+            _otpError = null;
+          });
+          _startTimer();
+          _toast(context.trRead(resend ? 'login.otpResent' : 'login.otpSentToast'));
+        },
+        codeAutoRetrievalTimeout: (id) => _verificationId = id,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      _showFailure(e.toString());
+    }
+  }
+
+  String _firebaseError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-phone-number':
+        return context.trRead('login.invalidPhoneIntl').replaceFirst(
+            '{n}', _country.min == _country.max
+                ? '${_country.min}'
+                : '${_country.min}-${_country.max}');
+      case 'too-many-requests':
+      case 'quota-exceeded':
+        return context.trRead('login.tooMany');
+      case 'invalid-verification-code':
+      case 'invalid-verification-id':
+        return 'Invalid OTP';
+      case 'session-expired':
+        return context.trRead('login.codeExpired');
+    }
+    return e.message ?? e.code;
+  }
+
+  /// Firebase has proved the number: the server checks its token and logs
+  /// the number in (no Pondy Pass for non-Indian numbers).
+  Future<void> _finishFirebase(PhoneAuthCredential cred) async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _otpError = null;
+    });
+    final auth = FirebaseAuth.instance;
+    try {
+      final user = (await auth.signInWithCredential(cred)).user;
+      final token = await user?.getIdToken();
+      if (token == null) throw 'Login failed. Please try again.';
+      final phone = _phoneCtrl.text.trim();
+      await _api.firebaseLogin(token, phone, _country.dial);
+      if (!mounted) return;
+      await context.read<AppState>().login(phone, countryCode: _country.dial);
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _otpError = _firebaseError(e);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _otpError = e.toString();
+      });
+    } finally {
+      // The app keeps its own login; Firebase only proved the number.
+      try {
+        await auth.signOut();
+      } catch (_) {}
+    }
+  }
+
   /// OTP auto read (Android): the SMS code fills the box and verifies itself.
   void _autoRead() {
     OtpAutofill.listen((code) {
@@ -137,6 +252,15 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _otpError = context.trRead('login.otpIncomplete'));
       _otpFocus.requestFocus();
       return;
+    }
+    if (_intl) {
+      final id = _verificationId;
+      if (id == null) {
+        setState(() => _otpError = context.trRead('login.codeExpired'));
+        return;
+      }
+      return _finishFirebase(
+          PhoneAuthProvider.credential(verificationId: id, smsCode: otp));
     }
     setState(() {
       _loading = true;
@@ -171,6 +295,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _resend() async {
     if (_timer > 0) return;
+    if (_intl) return _sendFirebase(_phoneCtrl.text.trim(), resend: true);
     try {
       await _api.sendOtp(_phoneCtrl.text.trim());
       if (!mounted) return;
@@ -469,6 +594,26 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  /// Searchable country list (India first). Changing country clears a number
+  /// that no longer fits.
+  Future<void> _pickCountry() async {
+    FocusScope.of(context).unfocus();
+    final picked = await showModalBottomSheet<Country>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => _CountrySheet(current: _country),
+    );
+    if (picked == null || !mounted || picked.dial == _country.dial) return;
+    setState(() {
+      _country = picked;
+      if (_phoneCtrl.text.length > picked.max) _phoneCtrl.clear();
+    });
+    _phoneFocus.requestFocus();
+  }
+
   Widget _phoneField() {
     final focused = _phoneFocus.hasFocus;
     return AnimatedContainer(
@@ -493,24 +638,36 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: const BoxDecoration(
-                color: _LoginLook.prefixBg,
-                border: Border(right: BorderSide(color: _LoginLook.outline)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const _IndiaFlag(),
-                  const SizedBox(width: 8),
-                  Text('+91',
-                      style: GoogleFonts.splineSansMono(
-                          color: _LoginLook.ink,
-                          fontSize: 16,
-                          letterSpacing: 0.5,
-                          fontWeight: FontWeight.w500)),
-                ],
+            Material(
+              color: _LoginLook.prefixBg,
+              child: InkWell(
+                onTap: _loading ? null : _pickCountry,
+                child: Container(
+                  padding: const EdgeInsets.only(left: 12, right: 6),
+                  decoration: const BoxDecoration(
+                    border:
+                        Border(right: BorderSide(color: _LoginLook.outline)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_country.isIndia)
+                        const _IndiaFlag()
+                      else
+                        Text(_country.flag,
+                            style: const TextStyle(fontSize: 18)),
+                      const SizedBox(width: 8),
+                      Text(_country.dial,
+                          style: GoogleFonts.splineSansMono(
+                              color: _LoginLook.ink,
+                              fontSize: 16,
+                              letterSpacing: 0.5,
+                              fontWeight: FontWeight.w500)),
+                      const Icon(Icons.arrow_drop_down,
+                          color: _LoginLook.inkSoft, size: 20),
+                    ],
+                  ),
+                ),
               ),
             ),
             Expanded(
@@ -521,7 +678,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   keyboardType: TextInputType.phone,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(10),
+                    LengthLimitingTextInputFormatter(_country.max),
                   ],
                   style: GoogleFonts.splineSansMono(
                       color: _LoginLook.ink,
@@ -536,7 +693,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     focusedBorder: InputBorder.none,
                     contentPadding: const EdgeInsets.symmetric(
                         horizontal: 14, vertical: 12),
-                    hintText: context.tr('login.mobileHint'),
+                    hintText: _country.isIndia
+                        ? context.tr('login.mobileHint')
+                        : context.tr('login.mobileHintIntl'),
                     hintStyle: GoogleFonts.alata(
                         color: _LoginLook.inkSoft, fontSize: 14),
                   ),
@@ -641,8 +800,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _otpHeader() {
     final phone = _phoneCtrl.text.trim();
-    final shown =
-        phone.length == 10 ? '${phone.substring(0, 5)} ${phone.substring(5)}' : phone;
+    final shown = _country.isIndia && phone.length == 10
+        ? '${phone.substring(0, 5)} ${phone.substring(5)}'
+        : phone;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(
@@ -758,7 +918,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       height: 20 / 14),
                   children: [
                     TextSpan(
-                      text: '+91 $shown',
+                      text: '${_country.dial} $shown',
                       style: GoogleFonts.splineSansMono(
                           color: Colors.white,
                           fontSize: 14,
@@ -1036,6 +1196,102 @@ class _LoginLook {
   static const outline = Color(0xFFD5DCE0);
   static const fieldBg = Color(0xFFF7F9F8);
   static const prefixBg = Color(0xFFEFF3F0);
+}
+
+class _CountrySheet extends StatefulWidget {
+  const _CountrySheet({required this.current});
+  final Country current;
+
+  @override
+  State<_CountrySheet> createState() => _CountrySheetState();
+}
+
+class _CountrySheetState extends State<_CountrySheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toLowerCase();
+    final list = q.isEmpty
+        ? kCountries
+        : kCountries
+            .where((c) =>
+                c.name.toLowerCase().contains(q) ||
+                c.dial.contains(q) ||
+                c.iso.toLowerCase() == q)
+            .toList();
+    return SafeArea(
+      child: Padding(
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.75,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: _LoginLook.outline,
+                    borderRadius: BorderRadius.circular(2)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: TextField(
+                  autofocus: false,
+                  onChanged: (v) => setState(() => _q = v),
+                  decoration: InputDecoration(
+                    hintText: context.tr('login.searchCountry'),
+                    prefixIcon: const Icon(Icons.search),
+                    isDense: true,
+                    filled: true,
+                    fillColor: _LoginLook.fieldBg,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide:
+                            const BorderSide(color: _LoginLook.outline)),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    final c = list[i];
+                    final sel = c.dial == widget.current.dial &&
+                        c.iso == widget.current.iso;
+                    return ListTile(
+                      leading: c.isIndia
+                          ? const _IndiaFlag()
+                          : Text(c.flag, style: const TextStyle(fontSize: 22)),
+                      title: Text(c.name,
+                          style: GoogleFonts.alata(
+                              color: _LoginLook.ink, fontSize: 15)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(c.dial,
+                              style: GoogleFonts.splineSansMono(
+                                  color: _LoginLook.inkSoft, fontSize: 14)),
+                          if (sel) ...[
+                            const SizedBox(width: 8),
+                            const Icon(Icons.check_circle,
+                                color: _LoginLook.green, size: 20),
+                          ],
+                        ],
+                      ),
+                      onTap: () => Navigator.of(context).pop(c),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Small Indian flag for the +91 box.
