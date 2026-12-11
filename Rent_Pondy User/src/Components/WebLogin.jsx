@@ -221,6 +221,7 @@ const WebLogin = ({ onLogin }) => {
       });
 
       localStorage.setItem('phoneNumber', fullPhoneNumber);
+      localStorage.removeItem('rp_role_skip');   // new login: ask "Owner or Tenant?" again if skipped
       dispatch(setPhoneNumber(fullPhoneNumber));
       setIsLoading(false);
       navigate(baseToPath(getActiveBase()));
@@ -310,6 +311,7 @@ const WebLogin = ({ onLogin }) => {
 
       toast.success('OTP verified successfully!');
       localStorage.setItem('phoneNumber', fullPhoneNumber);
+      localStorage.removeItem('rp_role_skip');   // new login: ask "Owner or Tenant?" again if skipped
       dispatch(setPhoneNumber(fullPhoneNumber));
       navigate(baseToPath(getActiveBase()));
       setIsLoading(false);
@@ -325,6 +327,7 @@ const WebLogin = ({ onLogin }) => {
     if (response.status === 200) {
       toast.success('OTP verified successfully!');
       localStorage.setItem('phoneNumber', fullPhoneNumber);
+      localStorage.removeItem('rp_role_skip');   // new login: ask "Owner or Tenant?" again if skipped
       dispatch(setPhoneNumber(fullPhoneNumber));
 navigate(baseToPath(getActiveBase()));
       setIsLoading(false);

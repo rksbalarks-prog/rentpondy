@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:rent_pondy_user/hub/pondy_hub.dart';
+import 'package:rent_pondy_user/hub/pondy_pass.dart';
 
 import '../constants/assets.dart';
 import '../l10n/l10n_ext.dart';
@@ -12,6 +14,7 @@ import '../services/otp_autofill.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/language_toggle.dart';
+import '../widgets/login_app_grid.dart';
 
 /// Phone + OTP login. Ports the active Login.jsx flow: enter a mobile number,
 /// receive an OTP (India / +91 flow), verify, then land on the home shell.
@@ -140,9 +143,12 @@ class _LoginScreenState extends State<LoginScreen> {
       _otpError = null;
     });
     try {
-      await _api.verifyOtp(_phoneCtrl.text.trim(), otp);
+      final phone = _phoneCtrl.text.trim();
+      final ticket = await _api.verifyOtp(phone, otp);
       if (!mounted) return;
-      await context.read<AppState>().login(_phoneCtrl.text.trim());
+      await context.read<AppState>().login(phone);
+      // Pondy Pass: the same number logs in to Pondy Property and Pondy Job.
+      await PondyPass.save(ticket, phone);
     } catch (e) {
       if (!mounted) return;
       // Wrong / expired code: shown under the boxes, not in a pop-up.
@@ -327,6 +333,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: const LanguageToggle(onSurface: true, height: 30),
               ),
             ],
+          ),
+          const SizedBox(height: 16),
+          // Rent | Property | Jobs | Matrimony - the other Pondy apps open
+          // inside this one even before signing in here (lib/hub/).
+          LoginAppGrid(
+            current: PondyApp.rent,
+            base: context.watch<AppState>().activeBase,
           ),
         ],
       ),

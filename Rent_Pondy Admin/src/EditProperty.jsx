@@ -28,6 +28,7 @@ import { GiStairs, GiForkKnifeSpoon, GiWindow } from "react-icons/gi";
 import { AiOutlineEye, AiOutlineColumnWidth, AiOutlineColumnHeight } from "react-icons/ai";
 import { BiBed, BiBath, BiCar, BiCalendar, BiUser, BiCube } from "react-icons/bi";
 import { getPhotoUrl, getVideoUrl, separatePhotosByType } from './utils/mediaHelper';
+import { uploadPropertyVideo, isVideoFile, formatBytes, uploadErrorText } from './utils/propertyVideoUpload';
 import './AddProperty.css';
 import "swiper/css/navigation";
 import "swiper/css/pagination";
@@ -130,6 +131,7 @@ const [photoUploadSuccess, setPhotoUploadSuccess] = useState(false);
      const [videoloading, setvideoUploading] = useState(false);
     
   const [videoError, setVideoError] = useState(""); // ⬅️ new state
+  const [videoUploadInfo, setVideoUploadInfo] = useState(""); // "12.4 MB of 85.0 MB" while the real upload runs
   const [fileTypeError, setFileTypeError] = useState({ show: false, message: '', type: '' }); // For animated file type validation toast
   const [isCompressing, setIsCompressing] = useState(false);
   const [compressionProgress, setCompressionProgress] = useState(0);
@@ -1456,54 +1458,58 @@ const handlePhotoUpload = async (e) => {
 
  
   
+// Real upload the moment a video is picked (owner, 7 Dec 2026): no size limit,
+// no compression, true progress. The stored path ("uploads/...") replaces the
+// File in `videos`; handleSubmit sends it as `existingVideo`.
 const handleVideoChange = async (e) => {
-  const selectedFiles = Array.from(e.target.files);
+  const file = (e.target.files && e.target.files[0]) || null;
+  e.target.value = ''; // allow picking the same file again after an error
+  if (!file || videoloading) return;
 
-  setVideoError(""); // reset previous error
+  setVideoError("");
+  setUploadSuccess(false);
 
-  // MIME type validation - only allow videos
-  const allowedVideoTypes = ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-msvideo', 'video/x-matroska', 'video/avi', 'video/mov'];
-  const invalidFiles = selectedFiles.filter(file => !allowedVideoTypes.includes(file.type));
-  
-  if (invalidFiles.length > 0) {
-    const invalidNames = invalidFiles.map(f => f.name).join(', ');
+  if (!isVideoFile(file)) {
     setFileTypeError({
       show: true,
-      message: `Invalid file type detected: "${invalidNames}". Only video files (MP4, WebM, MOV, AVI) are allowed.`,
+      message: `Invalid file type detected: "${file.name}". Please choose a video file.`,
       type: 'video'
     });
     setTimeout(() => setFileTypeError({ show: false, message: '', type: '' }), 5000);
-    e.target.value = ''; // Reset input
     return;
   }
 
-  // Use original files directly (skip compression to avoid MIME type issues)
-  const validFiles = selectedFiles.filter(file => allowedVideoTypes.includes(file.type));
-
-  if (!validFiles.length) return;
-
-  // normal upload flow...
   setvideoUploading(true);
   setProgress(0);
-  setUploadSuccess(false);
-
-  // fake progress simulation
-  let percent = 0;
-  const interval = setInterval(() => {
-    percent += 10;
-    setProgress(percent);
-
-    if (percent >= 100) {
-      clearInterval(interval);
-
-      setVideos((prev) => [...prev, ...validFiles].slice(0, 5));
-      setvideoUploading(false);
-      setUploadSuccess(true);
-
-      setTimeout(() => setUploadSuccess(false), 2000);
-    }
-  }, 300);
+  setVideoUploadInfo(`0 MB of ${formatBytes(file.size)}`);
+  try {
+    const storedPath = await uploadPropertyVideo(file, {
+      rentId,
+      onProgress: (pct, loaded, total) => {
+        setProgress(pct);
+        setVideoUploadInfo(`${formatBytes(loaded)} of ${formatBytes(total)}`);
+      },
+    });
+    setVideos([storedPath]); // one property video, as the server stores
+    setUploadSuccess(true);
+    setTimeout(() => setUploadSuccess(false), 4000);
+  } catch (err) {
+    const reason = err && err.noToken ? err.message : uploadErrorText(err);
+    setVideoError(`Video not uploaded: ${reason}`);
+    alert(`Video not uploaded.\n\n${reason}`);
+  } finally {
+    setvideoUploading(false);
+    setVideoUploadInfo("");
+  }
 };
+
+// Warn before closing/leaving the tab while a video is still uploading.
+useEffect(() => {
+  if (!videoloading) return undefined;
+  const warn = (ev) => { ev.preventDefault(); ev.returnValue = ''; return ''; };
+  window.addEventListener('beforeunload', warn);
+  return () => window.removeEventListener('beforeunload', warn);
+}, [videoloading]);
 
 // ⚡ Compress video to ~200KB using canvas-based compression (currently disabled)
 const compressVideo = async (file) => {
@@ -1779,7 +1785,13 @@ const handleCombinedClick = async (e) => {
       setMessage("PPC-ID is required. Please refresh or try again.");
       return;
     }
-  
+
+    // The video uploads on its own as soon as it is picked; don't save half-way.
+    if (videoloading) {
+      alert(`The property video is still uploading (${progress}%). Please wait for it to finish, then save.`);
+      return;
+    }
+
     const formDataToSend = new FormData();
     formDataToSend.append("rentId", rentId);
 
@@ -1826,19 +1838,10 @@ const handleCombinedClick = async (e) => {
       }
     });
   
-    // No new video uploaded — preserve the existing path so the route
-    // doesn't drop it. New videos are sent separately below to keep them
-    // from rolling back the rest of the save if the backend rejects them.
-    let pendingVideo = null;
-    if (videos && videos.length > 0 && videos[0] instanceof File) {
-      const videoFile = videos[0];
-      const simpleMime = (videoFile.type || '').split(';')[0].trim();
-      const hasVideoMime = simpleMime.startsWith('video/');
-      const hasVideoExt = /\.(mp4|webm|ogg|mov|avi|mkv|m4v|3gp|3gpp)$/i.test(videoFile.name || '');
-      if (hasVideoMime || hasVideoExt) {
-        const cleanType = hasVideoMime ? simpleMime : 'video/mp4';
-        pendingVideo = new File([videoFile], videoFile.name, { type: cleanType });
-      }
+    // A newly picked video was already uploaded (handleVideoChange) and is held
+    // as its stored path; otherwise keep the property's existing video.
+    if (videos && videos.length > 0 && typeof videos[0] === 'string' && videos[0].trim()) {
+      formDataToSend.append("existingVideo", videos[0].trim());
     } else if (video && typeof video === 'string') {
       formDataToSend.append("existingVideo", video);
     }
@@ -1850,29 +1853,6 @@ const handleCombinedClick = async (e) => {
         { headers: { "Content-Type": "multipart/form-data" } }
       );
 
-      if (pendingVideo) {
-        const videoForm = new FormData();
-        videoForm.append("rentId", rentId);
-        videoForm.append("video", pendingVideo);
-        try {
-          await axios.post(
-            `${process.env.REACT_APP_API_URL}/update-rent-property`,
-            videoForm,
-            { headers: { "Content-Type": "multipart/form-data" } }
-          );
-        } catch (videoErr) {
-          const reason = videoErr?.response?.data?.error
-            || videoErr?.response?.data?.message
-            || videoErr?.message
-            || 'Unknown error';
-          console.warn("Video upload failed:", reason);
-          alert(
-            `Property saved, but the video upload was rejected by the server (${reason}). ` +
-            `Try uploading an MP4 file, or ask the backend admin to update the upload filter.`
-          );
-        }
-      }
-  
       setMessage({ text: response.data.message, type: "success" });
       setTimeout(() => {
         navigate(-1);
@@ -2762,8 +2742,11 @@ const isReadOnly = true; // set true to make it readonly
                   <div style={{ width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
                       <Spinner animation="border" size="sm" style={{ color: '#2e86e4', marginRight: 8 }} />
-                      <span>Uploading... {progress}%</span>
+                      <span>Uploading video... {progress}% {videoUploadInfo ? `(${videoUploadInfo})` : ''}</span>
                     </div>
+                    <span style={{ fontSize: 12, color: '#b45309', display: 'block', marginBottom: 6 }}>
+                      Please keep this page open until it reaches 100%.
+                    </span>
                     <div style={{
                       width: '100%',
                       height: 8,
@@ -2781,11 +2764,13 @@ const isReadOnly = true; // set true to make it readonly
                     </div>
                   </div>
                 ) : uploadSuccess ? (
-                  <span style={{ color: 'green' }}>✅ Successfully uploaded</span>
+                  <span style={{ color: 'green' }}>✅ Video uploaded. It will be saved with the property when you save.</span>
                 ) : videoError ? (
                   <span style={{ color: 'red', fontSize: 12 }}>{videoError}</span>
+                ) : videos.length > 0 ? (
+                  'New video ready ✅. Tap here to replace it'
                 ) : (
-                  'Upload Property Videos (auto-compressed to ~200KB)'
+                  'Upload Property Video (any size, original quality)'
                 )}
               </div>
             </div>
@@ -2800,7 +2785,7 @@ const isReadOnly = true; // set true to make it readonly
                <div key={index} style={{ position: 'relative', display: 'inline-block' }}>
                  <video width="200" height="200" controls>
                    <source src={videoItem instanceof File ? URL.createObjectURL(videoItem) : getVideoUrl(videoItem)}
-               type={videoItem instanceof File ? videoItem.type : "video/mp4"} />
+               type={videoItem instanceof File ? videoItem.type : undefined} />
                    Your browser does not support the video tag.
                  </video>
                  <Button

@@ -241,8 +241,25 @@ class ApiService {
     }
   }
 
-  /// POST /send-otp-rent -> { result: { otp } }  (India flow)
+  // Pondy Pass: the private OTP (/hub/otp/*, never sent back by the server) is
+  // what logs the person in to all three Pondy apps. The old OTP is used only
+  // when the server does not have the new one yet.
+  static bool _hubOtp = false;
+
+  /// POST /hub/otp/send, or the old POST /send-otp-rent (India flow)
   Future<String?> sendOtp(String phoneNumber, {String countryCode = '+91'}) async {
+    final hub = await _client.post(
+      _uri('/hub/otp/send'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'phoneNumber': phoneNumber, 'loginMode': 'app'}),
+    );
+    _hubOtp = hub.statusCode != 404 && hub.statusCode != 503;
+    if (_hubOtp) {
+      if (hub.statusCode != 200) {
+        throw ApiException(_errorMessage(hub.body, 'Could not send OTP'));
+      }
+      return null;
+    }
     final res = await _client.post(
       _uri('/send-otp-rent'),
       headers: {'Content-Type': 'application/json'},
@@ -263,17 +280,24 @@ class ApiService {
     return null;
   }
 
-  /// POST /verify-otp-rent
-  Future<bool> verifyOtp(String phoneNumber, String otp) async {
+  /// POST /hub/otp/verify, or the old POST /verify-otp-rent
+  /// Returns the server's Pondy Pass ticket (or null). Keep it with
+  /// PondyPass.save only AFTER this app is logged in: saving it earlier makes
+  /// the hub log this app in a second time (a double login record).
+  Future<Object?> verifyOtp(String phoneNumber, String otp) async {
     final res = await _client.post(
-      _uri('/verify-otp-rent'),
+      _uri(_hubOtp ? '/hub/otp/verify' : '/verify-otp-rent'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'phoneNumber': phoneNumber, 'otp': otp}),
     );
     if (res.statusCode != 200) {
       throw ApiException(_errorMessage(res.body, 'OTP verification failed'));
     }
-    return true;
+    try {
+      final body = jsonDecode(res.body);
+      if (body is Map) return body['hubTicket'];
+    } catch (_) {}
+    return null;
   }
 
   /// GET /user/direct-verified-users-rent -> { users: [{ phone, directVerified }] }

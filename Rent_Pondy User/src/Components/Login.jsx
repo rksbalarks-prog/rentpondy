@@ -1741,6 +1741,7 @@ const Login = ({ onLogin }) => {
         });
 
         localStorage.setItem('phoneNumber', fullPhoneNumber);
+        localStorage.removeItem('rp_role_skip');   // new login: ask "Owner or Tenant?" again if skipped
         dispatch(setPhoneNumber(fullPhoneNumber));
         setActiveBase(selectedBase);
         await recordCitySelection(selectedBase, fullPhoneNumber);
@@ -1940,6 +1941,7 @@ const Login = ({ onLogin }) => {
       toast.success('OTP verified successfully!');
       const fullPhoneNumber = `${phoneNumber}`;
       localStorage.setItem('phoneNumber', fullPhoneNumber);
+      localStorage.removeItem('rp_role_skip');   // new login: ask "Owner or Tenant?" again if skipped
       dispatch(setPhoneNumber(fullPhoneNumber));
       setActiveBase(selectedBase);
       await recordCitySelection(selectedBase, fullPhoneNumber);

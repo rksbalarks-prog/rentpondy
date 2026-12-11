@@ -6,7 +6,7 @@ import { setAdminData } from './redux/adminSlice';
 import axios from 'axios';
 import 'react-toastify/dist/ReactToastify.css';
 import rentadmin from './Assets/rentpondylogo.png';
-import { setAdminBase, ADMIN_BASES, adminBaseLabel } from './utils/adminBase';
+import { setAdminBase, setAdminToken, ADMIN_BASES, adminBaseLabel } from './utils/adminBase';
 import { setupRecaptcha } from './firebase';
 // Microsoft Clarity — tag the recording with who just logged in.
 import { identifyAdmin, clarityEvent } from './utils/clarity';
@@ -106,6 +106,10 @@ const Admin = () => {
       const loginMessage = loginRes?.data?.message?.toLowerCase();
 
       if (loginRes.status === 200 && loginMessage?.includes('login successful')) {
+        // Session token for the now-protected admin routes. Kept for every path
+        // below (marketing uses it immediately; others also get a fresh one at
+        // OTP verify).
+        if (loginRes.data?.token) setAdminToken(loginRes.data.token);
         // Marketing role — skip OTP
         if (role.toLowerCase() === 'marketing') {
           await cachePermissions();
@@ -177,6 +181,7 @@ const Admin = () => {
       }
 
       if (otpRes.data.success) {
+        if (otpRes.data.token) setAdminToken(otpRes.data.token); // protected-route session token
         await cachePermissions(); // cache permissions right after login
         setAdminBase(formData.base); // store the chosen city scope (ALL/PY/CH)
         localStorage.setItem('isAuthenticated', 'true');

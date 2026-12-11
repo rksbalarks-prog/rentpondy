@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:rent_pondy_user/hub/pondy_app_strip.dart';
+import 'package:rent_pondy_user/hub/pondy_hub.dart';
 
 import '../assistant/assistant_fab_slot.dart';
 import '../constants/assets.dart';
@@ -240,11 +242,11 @@ class _MainShellState extends State<MainShell> {
           _selectContent('topAllProperty');
           return;
         }
-        final navigator = Navigator.of(context);
         final shouldExit = await _confirmExit();
         if (!mounted || !shouldExit) return;
-        // Let the platform handle the pop (exit).
-        navigator.maybePop();
+        // Exit. (navigator.maybePop() here only re-ran this PopScope, so the
+        // question came straight back instead of closing the app.)
+        await SystemNavigator.pop();
       },
       child: Container(
         color: AppColors.scaffoldGrey,
@@ -269,6 +271,12 @@ class _MainShellState extends State<MainShell> {
                     ),
                   ),
                   const CitySwitcher(),
+                  // Rent | Property | Jobs - the other Pondy apps, inside
+                  // this one (lib/hub/).
+                  PondyAppStrip(
+                    current: PondyApp.rent,
+                    base: context.watch<AppState>().activeBase,
+                  ),
                   RpNavbar(
                     onMenuTap: () => _scaffoldKey.currentState?.openDrawer(),
                     onBellTap: () {

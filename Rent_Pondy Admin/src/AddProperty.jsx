@@ -26,6 +26,7 @@ import PricingPlans from "./PricingPlans";
 import { Spinner } from "react-bootstrap"; // Using Bootstrap for loading animation
 import Lottie from 'lottie-react';
 import { getPhotoUrl, getVideoUrl, separatePhotosByType } from './utils/mediaHelper';
+import { uploadPropertyVideo, isVideoFile, formatBytes, uploadErrorText } from './utils/propertyVideoUpload';
 
 import "swiper/css";
 import "swiper/css/navigation";
@@ -127,6 +128,7 @@ const [photoloading, setPhotoUploading] = useState(false); // ⬅️ add this at
 const [uploadSuccess, setUploadSuccess] = useState(false);
 const [photoUploadSuccess, setPhotoUploadSuccess] = useState(false);
 const [videoError, setVideoError] = useState(""); // ⬅️ new state
+const [videoUploadInfo, setVideoUploadInfo] = useState(""); // "12.4 MB of 85.0 MB" while the real upload runs
 const [fileTypeError, setFileTypeError] = useState({ show: false, message: '', type: '' }); // For animated file type validation toast
 const [isCompressing, setIsCompressing] = useState(false);
 const [compressionProgress, setCompressionProgress] = useState(0);
@@ -1370,54 +1372,58 @@ const handlePhotoUpload = async (e) => {
 //   const totalFiles = [...videos, ...validFiles].slice(0, 5);
 //   setVideos(totalFiles);
 // };
+// Real upload the moment a video is picked (owner, 7 Dec 2026): no size limit,
+// no compression, true progress. The stored path ("uploads/...") replaces the
+// File in `videos`; handleSubmit sends it as `existingVideo`.
 const handleVideoChange = async (e) => {
-  const selectedFiles = Array.from(e.target.files);
+  const file = (e.target.files && e.target.files[0]) || null;
+  e.target.value = ''; // allow picking the same file again after an error
+  if (!file || videoloading) return;
 
-  setVideoError(""); // reset previous error
+  setVideoError("");
+  setUploadSuccess(false);
 
-  // MIME type validation - only allow videos
-  const allowedVideoTypes = ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-msvideo', 'video/x-matroska', 'video/avi', 'video/mov'];
-  const invalidFiles = selectedFiles.filter(file => !allowedVideoTypes.includes(file.type));
-  
-  if (invalidFiles.length > 0) {
-    const invalidNames = invalidFiles.map(f => f.name).join(', ');
+  if (!isVideoFile(file)) {
     setFileTypeError({
       show: true,
-      message: `Invalid file type detected: "${invalidNames}". Only video files (MP4, WebM, MOV, AVI) are allowed.`,
+      message: `Invalid file type detected: "${file.name}". Please choose a video file.`,
       type: 'video'
     });
     setTimeout(() => setFileTypeError({ show: false, message: '', type: '' }), 5000);
-    e.target.value = ''; // Reset input
     return;
   }
 
-  // Use original files directly (skip compression to avoid MIME type issues)
-  const validFiles = selectedFiles.filter(file => allowedVideoTypes.includes(file.type));
-
-  if (!validFiles.length) return;
-
-  // normal upload flow...
   setvideoUploading(true);
   setProgress(0);
-  setUploadSuccess(false);
-
-  // fake progress simulation
-  let percent = 0;
-  const interval = setInterval(() => {
-    percent += 10;
-    setProgress(percent);
-
-    if (percent >= 100) {
-      clearInterval(interval);
-
-      setVideos((prev) => [...prev, ...validFiles].slice(0, 5));
-      setvideoUploading(false);
-      setUploadSuccess(true);
-
-      setTimeout(() => setUploadSuccess(false), 2000);
-    }
-  }, 300);
+  setVideoUploadInfo(`0 MB of ${formatBytes(file.size)}`);
+  try {
+    const storedPath = await uploadPropertyVideo(file, {
+      rentId,
+      onProgress: (pct, loaded, total) => {
+        setProgress(pct);
+        setVideoUploadInfo(`${formatBytes(loaded)} of ${formatBytes(total)}`);
+      },
+    });
+    setVideos([storedPath]); // one property video, as the server stores
+    setUploadSuccess(true);
+    setTimeout(() => setUploadSuccess(false), 4000);
+  } catch (err) {
+    const reason = err && err.noToken ? err.message : uploadErrorText(err);
+    setVideoError(`Video not uploaded: ${reason}`);
+    alert(`Video not uploaded.\n\n${reason}`);
+  } finally {
+    setvideoUploading(false);
+    setVideoUploadInfo("");
+  }
 };
+
+// Warn before closing/leaving the tab while a video is still uploading.
+useEffect(() => {
+  if (!videoloading) return undefined;
+  const warn = (ev) => { ev.preventDefault(); ev.returnValue = ''; return ''; };
+  window.addEventListener('beforeunload', warn);
+  return () => window.removeEventListener('beforeunload', warn);
+}, [videoloading]);
 
 // ⚡ Compress video to ~200KB using canvas-based compression (currently disabled)
 const compressVideo = async (file) => {
@@ -1855,6 +1861,12 @@ const handleSubmit = async (e) => {
     return;
   }
 
+  // The video uploads on its own as soon as it is picked; don't save half-way.
+  if (videoloading) {
+    alert(`The property video is still uploading (${progress}%). Please wait for it to finish, then submit.`);
+    return;
+  }
+
   setIsProcessing(true); // Show loading state during submission
 
   try {
@@ -1933,49 +1945,18 @@ const handleSubmit = async (e) => {
       }
     }
 
-    // 🔹 Submit fields + photos first. Video is sent separately below so a
-    // video failure (e.g. multer MIME rejection) can't roll back photos/fields.
+    // 🔹 The video was already uploaded when it was picked (handleVideoChange);
+    // attach its stored path so the property keeps it.
+    if (videos && videos.length > 0 && typeof videos[0] === 'string' && videos[0].trim()) {
+      formDataToSend.append("existingVideo", videos[0].trim());
+    }
+
+    // 🔹 Submit fields + photos (+ the stored video path).
     const propertyResponse = await axios.post(
       `${process.env.REACT_APP_API_URL}/update-rent-property`,
       formDataToSend,
       { headers: { "Content-Type": "multipart/form-data" } }
     );
-
-    // 🔹 Submit the video as its own request. Accept any video/* MIME or a
-    // recognised video extension; strip codec info from the type
-    // (e.g. "video/webm;codecs=vp8" -> "video/webm").
-    if (videos && videos.length > 0 && videos[0] instanceof File) {
-      const videoFile = videos[0];
-      const simpleMime = (videoFile.type || '').split(';')[0].trim();
-      const hasVideoMime = simpleMime.startsWith('video/');
-      const hasVideoExt = /\.(mp4|webm|ogg|mov|avi|mkv|m4v|3gp|3gpp)$/i.test(videoFile.name || '');
-      if (hasVideoMime || hasVideoExt) {
-        const cleanType = hasVideoMime ? simpleMime : 'video/mp4';
-        const cleanVideo = new File([videoFile], videoFile.name, { type: cleanType });
-        const videoForm = new FormData();
-        videoForm.append("rentId", newRentId);
-        videoForm.append("video", cleanVideo);
-        try {
-          await axios.post(
-            `${process.env.REACT_APP_API_URL}/update-rent-property`,
-            videoForm,
-            { headers: { "Content-Type": "multipart/form-data" } }
-          );
-        } catch (videoErr) {
-          const reason = videoErr?.response?.data?.error
-            || videoErr?.response?.data?.message
-            || videoErr?.message
-            || 'Unknown error';
-          console.warn("Video upload failed:", reason);
-          alert(
-            `Property saved, but the video upload was rejected by the server (${reason}). ` +
-            `Try uploading an MP4 file, or ask the backend admin to update the upload filter.`
-          );
-        }
-      } else {
-        console.warn("Video skipped — not recognised as a video file:", videoFile.type, videoFile.name);
-      }
-    }
 // console.log("datas", formDataToSend);
 
     alert(propertyResponse.data.message || "Property updated successfully.");
@@ -2986,8 +2967,11 @@ const handleEdit = () => {
                   <div style={{ width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
                       <Spinner animation="border" size="sm" style={{ color: '#2e86e4', marginRight: 8 }} />
-                      <span>Uploading... {progress}%</span>
+                      <span>Uploading video... {progress}% {videoUploadInfo ? `(${videoUploadInfo})` : ''}</span>
                     </div>
+                    <span style={{ fontSize: 12, color: '#b45309', display: 'block', marginBottom: 6 }}>
+                      Please keep this page open until it reaches 100%.
+                    </span>
                     <div style={{
                       width: '100%',
                       height: 8,
@@ -3005,11 +2989,13 @@ const handleEdit = () => {
                     </div>
                   </div>
                 ) : uploadSuccess ? (
-                  <span style={{ color: 'green' }}>✅ Successfully uploaded</span>
+                  <span style={{ color: 'green' }}>✅ Video uploaded. It will be saved with the property when you submit.</span>
                 ) : videoError ? (
                   <span style={{ color: 'red', fontSize: 12 }}>{videoError}</span>
+                ) : videos.length > 0 ? (
+                  'Video ready ✅. Tap here to replace it'
                 ) : (
-                  'Upload Property Videos (auto-compressed to ~200KB)'
+                  'Upload Property Video (any size, original quality)'
                 )}
               </div>
             </div>
@@ -3023,8 +3009,8 @@ const handleEdit = () => {
              {videos.map((video, index) => (
                <div key={index} style={{ position: 'relative', display: 'inline-block' }}>
                  <video width="200" height="200" controls>
-                   <source  src={video instanceof File ? URL.createObjectURL(video) : video}
-               type={video instanceof File ? video.type : "video/mp4"} />
+                   <source  src={video instanceof File ? URL.createObjectURL(video) : getVideoUrl(video)}
+               type={video instanceof File ? video.type : undefined} />
                    Your browser does not support the video tag.
                  </video>
                  <Button

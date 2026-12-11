@@ -14,6 +14,11 @@ import 'services/push_service.dart';
 import 'state/app_state.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
+import 'hub/pondy_hub.dart';
+import 'hub_login.dart';
+import 'hub_apps/pj/embedded.dart';
+import 'hub_apps/pp/embedded.dart';
+import 'hub_apps/pm/embedded.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,6 +34,12 @@ Future<void> main() async {
   });
 
   await appState.load();
+  // Pondy hub: the admin's "show other apps" switch as last seen, then one
+  // login for the Pondy apps (lib/hub/pondy_pass.dart).
+  await PondyHub.loadVisibility();
+  HubLogin.offerOtp(appState);
+  // ignore: unawaited_futures
+  HubLogin.attach(appState);
 
   // One shared assistant client (holds the session token) drives the app-wide
   // controller. The controller reads the live phone number on each call.
@@ -49,11 +60,22 @@ Future<void> main() async {
   // Microsoft Clarity — session replays / heatmaps. ClarityWidget brings the
   // SDK up around the whole app. With no project ID configured the app is run
   // unwrapped and the SDK is never initialised at all.
+  // Pondy hub: the other Pondy apps open INSIDE this one (lib/hub/).
+  PondyHub.setup(
+    host: PondyApp.rent,
+    apps: {
+      PondyApp.property: PondyPropertyEmbedded.create,
+      PondyApp.job: PondyJobEmbedded.create,
+      PondyApp.matrimony: PondyMatrimonyEmbedded.create,
+    },
+  );
+  final hubbed = PondyHubRoot(child: root);
+
   final clarityConfig = ClarityService.instance.config;
   runApp(
     clarityConfig == null
-        ? root
-        : ClarityWidget(app: root, clarityConfig: clarityConfig),
+        ? hubbed
+        : ClarityWidget(app: hubbed, clarityConfig: clarityConfig),
   );
 
   // Bring up FCM AFTER the first frame so Firebase init / the permission
@@ -63,6 +85,8 @@ Future<void> main() async {
     // Attach Clarity first: ClarityWidget has initialised the SDK by now, so
     // the identity tags land on a live session instead of being dropped.
     ClarityService.instance.attach(appState);
+    // ignore: unawaited_futures
+    HubLogin.loadConfig();
 
     await PushService.instance.init(appState.api);
     if (appState.isLoggedIn) {

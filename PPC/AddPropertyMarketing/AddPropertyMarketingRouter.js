@@ -311,4 +311,58 @@ router.post('/update-rent-property', (req, res) => {
   });
 });
 
+// ─────────── POST /upload-property-video — admin property video, no size limit ───────────
+// The admin Add/Edit property pages upload the video the moment it is picked
+// (real progress bar), then send the returned path as `existingVideo` with the
+// form, which /update-rent-property above already stores as user.video.
+// Owner (7 Dec 2026): no size limit and no compression — the file is stored
+// exactly as uploaded. nginx has a matching location with
+// client_max_body_size 0 for this one path (the rest of /PPC/ keeps 3000M).
+// Admin-only (signed admin token), so the open internet can't fill the disk.
+const { requireAdmin } = require('../utils/adminAuth');
+
+const VIDEO_EXT = /\.(mp4|webm|ogg|ogv|mov|avi|mkv|m4v|3gp|3gpp|wmv|flv|mpeg|mpg|ts|mts)$/i;
+const MIME_EXT = {
+  'video/mp4': '.mp4', 'video/webm': '.webm', 'video/ogg': '.ogg', 'video/quicktime': '.mov',
+  'video/x-msvideo': '.avi', 'video/x-matroska': '.mkv', 'video/3gpp': '.3gp', 'video/x-m4v': '.m4v',
+};
+
+const videoOnlyUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => {
+      const uploadDirectory = path.join(__dirname, '..', 'uploads');
+      if (!fs.existsSync(uploadDirectory)) fs.mkdirSync(uploadDirectory, { recursive: true });
+      cb(null, uploadDirectory);
+    },
+    filename: (req, file, cb) => {
+      const rid = String((req.body && req.body.rentId) || '').replace(/[^0-9]/g, '') || 'new';
+      const own = path.extname(file.originalname || '').toLowerCase();
+      const ext = VIDEO_EXT.test(own) ? own : (MIME_EXT[(file.mimetype || '').toLowerCase()] || '.mp4');
+      const unique = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      cb(null, `rentId_${rid}_video_1_${unique}${ext}`);
+    },
+  }),
+  limits: { files: 1, fields: 10 }, // no fileSize limit on purpose (owner)
+  fileFilter: (req, file, cb) => {
+    const mime = (file.mimetype || '').toLowerCase();
+    const ok = mime.startsWith('video/') || (!mime.startsWith('image/') && VIDEO_EXT.test(file.originalname || ''));
+    if (ok) cb(null, true);
+    else cb(new Error('Only video files are allowed.'), false);
+  },
+}).single('video');
+
+router.post('/upload-property-video', requireAdmin, (req, res) => {
+  req.setTimeout(0); // big files: never cut the socket on our side
+  videoOnlyUpload(req, res, (err) => {
+    if (err) {
+      console.error('[upload-property-video] rejected:', err.message);
+      return res.status(400).json({ message: 'Video upload failed.', error: err.message });
+    }
+    if (!req.file) return res.status(400).json({ message: 'No video file received.' });
+    const rel = path.join('uploads', req.file.filename);
+    console.log(`[upload-property-video] ${rel} ${req.file.size} bytes by ${(req.admin && req.admin.name) || '?'}`);
+    res.json({ message: 'Video uploaded.', path: rel, size: req.file.size });
+  });
+});
+
 module.exports = router;

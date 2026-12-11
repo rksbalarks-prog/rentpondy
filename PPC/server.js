@@ -99,9 +99,6 @@ import adminExcelMail from './AdminExcelMail/index.js';
 import UserLogin from './user/UserModel.js'; // Import your UserLogin model
 
 import whiteTownRoutes from "./WhiteTown/WhiteTownRouter.js"; //WhiteTown routes
-import platformConfig from './PlatformConfig/PlatformConfigRouter.js'; // Chennai on/off + Stay Finder cap
-import stayFinder from './StayFinder/StayFinderRouter.js'; // Google Places stays -> Place To Stay (admin)
-import touristScrape from './TouristScrape/TouristScrapeRouter.js'; // Google Places tourist attractions (admin)
 import SingleSendRoutes from "./SingleSendWhatsapp/Singlesendmsgrouter.js"; // Single Send Whatsapp routes
 import PMRouter from "./PmWhatsapp/PMRouter.js"; // PM WhatsApp Credentials & Message routes
 import PmBulkRouter from "./PmBulkWhatsapp/PmBulkRouter.js"; // PM Bulk WhatsApp routes
@@ -124,6 +121,10 @@ import assistant from './assistant/index.js';
 // Crawler-facing SEO layer: sitemaps + server-rendered property / landing pages
 // (additive layer — see ./Seo/).
 import seo from './Seo/index.js';
+import pondyHub from './PondyHub/index.js'; // Pondy Pass shared login: /hub/* + hubTicket on login replies
+import platformConfig from './PlatformConfig/PlatformConfigRouter.js'; // Chennai on/off + Stay Finder cap
+import stayFinder from './StayFinder/StayFinderRouter.js'; // Google Places stays -> Place To Stay (admin)
+import touristScrape from './TouristScrape/TouristScrapeRouter.js'; // Google Places tourist attractions (admin)
 
 
 
@@ -633,6 +634,7 @@ app.post('/PPC/user/firebase-login-rent', async (req, res) => {
     // 5. Same response shape as verify-otp-rent so the frontend proceeds unchanged.
     res.status(200).json({
       message: 'OTP verified successfully',
+      hubTicket: pondyHub.ticketFor(userLogin.phone), // Pondy Pass (additive; omitted if hub not configured)
       user: {
         phone: userLogin.phone,
         countryCode: userLogin.countryCode,
@@ -838,9 +840,6 @@ app.use('/PPC', dataAddedMail.router); // Data Added e-mail: /data-added-mail/st
 app.use('/PPC', adminReportMail.router); // Admin report PDF e-mail: /admin-report-mail/status, /send-now
 app.use('/PPC', adminExcelMail.router); // Admin detail Excel e-mail: /admin-excel-mail/status, /send-now
 app.use('/PPC/', whiteTownRoutes);
-app.use("/PPC", platformConfig.router); // City Settings: /platform-config, /admin/platform-config (Chennai on/off, 9 Dec 2026)
-app.use("/PPC", stayFinder); // Stay Finder: /stay-finder/* (Google Places -> Place To Stay, admin, 9 Dec 2026)
-app.use("/PPC", touristScrape); // Tourist Scrape: /tourist-scrape/* (Google Places attractions, PM rules, admin, 9 Dec 2026)
 app.use('/PPC', SingleSendRoutes);
 app.use("/PPC", PMRouter); // PM WhatsApp: /send-text, /pm-history, /pm-stats
 app.use("/PPC", PmBulkRouter); // PM Bulk WhatsApp routes
@@ -850,6 +849,10 @@ app.use("/PPC", AdExpressRouter); // Adexpress import: /adexpress/* (staging onl
 app.use("/PPC", autoExpire.router); // Auto-expire: /auto-expire/status, /preview, /run-now, /mode
 app.use("/PPC", smartGrowth); // SmartGrowth WhatsApp: /sg/* (Chats, Send, Templates, Status, Report, Autobot ...)
 app.use("/PPC", youtube); // YouTube: /yt/* (connect, channel, videos, comments) + /auto/* (auto-publish)
+app.use("/PPC", pondyHub.router); // Pondy Pass shared login: /hub/sso, /hub/config, /hub/direct-ticket, /hub/admin/*
+app.use("/PPC", platformConfig.router); // City Settings: /platform-config, /admin/platform-config (Chennai on/off, 9 Dec 2026)
+app.use("/PPC", stayFinder); // Stay Finder: /stay-finder/* (Google Places -> Place To Stay, admin, 9 Dec 2026)
+app.use("/PPC", touristScrape); // Tourist Scrape: /tourist-scrape/* (Google Places attractions, PM rules, admin, 9 Dec 2026)
 
 // YouTube auto-publish tick (every 5 min). Guarded by the YT_AUTO_CRON env flag;
 // even when scheduled, NOTHING posts unless the admin switches (autoOn + shortsOn)

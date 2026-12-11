@@ -353,6 +353,14 @@ const { generateOTP, isWithinAllowedTime } = require('../utils/helpers');
 const whatsapp = require('../services/whatsapp'); // SmartGrowth AI WhatsApp campaign API
 const AdminLogin = require('../Admin/AdminModel')
 const firebaseAdmin = require('../config/firebaseAdmin'); // verifies Firebase ID tokens
+const { signAdminToken, requireAdmin, isSuper, stripSecret } = require('../utils/adminAuth');
+
+// Look up a login's role by name so a token's role is authoritative (never
+// taken from the browser). Returns '' if the admin is gone.
+async function roleByName(name) {
+  try { const a = await AdminLogin.findOne({ name }); return a ? (a.role || '') : ''; }
+  catch (_) { return ''; }
+}
 
 
 
@@ -452,7 +460,11 @@ router.post('/verify-otp-login-admin-rent', (req, res) => {
   const result = verifyOtp(officeName, otp);
 
   if (result.success) {
-    return res.json({ success: true, message: result.message });
+    return (async () => {
+      const name = String(req.body.adminName || '');
+      const token = signAdminToken({ name, role: await roleByName(name) });
+      return res.json({ success: true, message: result.message, token });
+    })();
   } else {
     return res.status(401).json({ success: false, message: result.message });
   }
@@ -503,6 +515,7 @@ router.post('/admin-firebase-login-rent', async (req, res) => {
       success: true,
       message: 'OTP verified successfully',
       adminName: adminName || null,
+      token: signAdminToken({ name: String(adminName || ''), role: await roleByName(String(adminName || '')) }),
     });
   } catch (error) {
     console.error('Firebase login (admin) error:', error.message);
@@ -579,8 +592,14 @@ router.post('/adminlogin-rent', async (req, res) => {
         admin.lastLogin = new Date();
         await admin.save();
 
+        // Password is correct. Hand back a session token now. Marketing logs in
+        // without OTP so it needs the token here; other roles get a fresh one at
+        // OTP verify, but either token is valid, so returning it here is safe.
+        const token = signAdminToken({ name: admin.name, role: admin.role, base: admin.base });
+
         return res.status(200).json({
             message: 'Login successful',
+            token,
             data: {
                 name: admin.name,
                 role: admin.role,
@@ -702,7 +721,18 @@ router.get('/get-admin-logs', async (req, res) => {
 });
 
 
-router.post('/admin-create', async (req, res) => {
+// Names-only list for staff dropdowns (incl. the public /rent-staff-report
+// page). No passwords, no mobiles, no Aadhaar — nothing sensitive leaks.
+router.get('/admin-names', async (req, res) => {
+    try {
+        const users = await AdminLogin.find({}, 'name role base').lean();
+        res.json(users);
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
+router.post('/admin-create', requireAdmin, async (req, res) => {
     const newUser = new AdminLogin({
         name: req.body.name,
         address: req.body.address,
@@ -728,7 +758,7 @@ router.post('/admin-create', async (req, res) => {
     }
 });
 
-router.post('/admin-creates', async (req, res) => {
+router.post('/admin-creates', requireAdmin, async (req, res) => {
   try {
     const newUser = new AdminLogin({
       name: req.body.name,
@@ -779,11 +809,12 @@ router.post('/admin-creates', async (req, res) => {
 });
 
 
-// Get all users
-router.get('/admin-all', async (req, res) => {
+// Get all users. Locked, and the plain-text password is only ever returned to
+// a SuperAdmin (the Users page column); everyone else gets it stripped.
+router.get('/admin-all', requireAdmin, async (req, res) => {
     try {
         const users = await AdminLogin.find();
-        res.json(users);
+        res.json(stripSecret(users, isSuper(req)));
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
@@ -791,7 +822,7 @@ router.get('/admin-all', async (req, res) => {
 
 
 // ✅ Update Admin
-router.post('/admin-updates/:id', async (req, res) => {
+router.post('/admin-updates/:id', requireAdmin, async (req, res) => {
   try {
     const user = await AdminLogin.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
@@ -819,13 +850,13 @@ router.post('/admin-updates/:id', async (req, res) => {
   }
 });
 
-// ✅ Get One Admin
-router.get('/admin/:id', async (req, res) => {
+// ✅ Get One Admin. Locked; plain password only to a SuperAdmin.
+router.get('/admin/:id', requireAdmin, async (req, res) => {
   try {
     const user = await AdminLogin.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
-    res.json(user); // will include plainPassword
+    res.json(stripSecret(user, isSuper(req)));
   } catch (err) {
     res.status(500).json({ message: 'Error', error: err.message });
   }
@@ -847,12 +878,12 @@ router.get('/admin/:id', async (req, res) => {
 
 
 // ✅ GET: Get all admins (including all fields)
-router.get('/admin-lists', async (req, res) => {
+router.get('/admin-lists', requireAdmin, async (req, res) => {
   try {
     // Fetch all admin records
     const admins = await AdminLogin.find({}); // No field filter — get everything
 
-    res.status(200).json({ data: admins });
+    res.status(200).json({ data: stripSecret(admins, isSuper(req)) });
   } catch (err) {
     console.error("❌ Fetch error:", err);
     res.status(500).json({ message: 'Server error', error: err.message });
@@ -916,7 +947,7 @@ router.get('/admin-lists', async (req, res) => {
 
 
 // ✅ PATCH: Update Admin by ID
-router.post('/admin-update/:id', async (req, res) => {
+router.post('/admin-update/:id', requireAdmin, async (req, res) => {
   try {
     const user = await AdminLogin.findById(req.params.id);
     if (!user) {
@@ -954,7 +985,7 @@ router.post('/admin-update/:id', async (req, res) => {
 
 
 
-router.delete('/admin-delete/:id', async (req, res) => {
+router.delete('/admin-delete/:id', requireAdmin, async (req, res) => {
     try {
         const userId = req.params.id;
         

@@ -32,6 +32,11 @@ const BuyerAssistance = require('../../BuyerAssistance/BuyerAssistanceModel');
 const PhotoRequest = require('../../Photo/PhotoRequestModel');
 const AddressRequest = require('../../AddressRequest/AddressRequestModel');
 const Offer = require('../../Offer/OfferModel');
+// Payment / plan-approval sources (owner + tenant, online PayU + office bill).
+const PaymentPayU = require('../../PayU/PayUModel');            // owner online (rentId, phone)
+const PaymentPayUBuyer = require('../../PayuBuyer/PayuBuyerModel'); // tenant online (Ra_Id, phone)
+const Bill = require('../../CreateBill/BillModel');             // owner, office-billed (ownerPhone, rentId)
+const BuyerBill = require('../../CreateBuyerBill/BuyerBillModel'); // tenant, office-billed (ownerPhone, Ra_Id)
 
 const KIND = 'action';
 const MAX_PER_RUN = 200;
@@ -49,12 +54,16 @@ const FIELDS = {
   by_masked: 'The other person’s number, masked',
   price: 'Offered rent (offers only)',
   area: 'Area of the listing',
+  plan: 'Plan name (payment approved)',
+  amount: 'Amount paid (payment approved)',
 };
 
-const DEFAULT_VARS = { 1: 'ref', 2: 'status', 3: 'when_date' };
+// Matches the generic `rent_action_update` template's body order: {{1}} the
+// status line, {{2}} the Rent/RA id, {{3}} the date.
+const DEFAULT_VARS = { 1: 'status', 2: 'ref', 3: 'when_date' };
 
 const CATALOGUE = {
-  property_added:   { label: 'Listing added', help: 'The owner, when they add a property on the website or in the app. Listings keyed in or bulk-uploaded by the office are left out.', status: 'Your property was added and is waiting for approval', cap: 1 },
+  property_added:   { label: 'Listing added', help: 'The owner, when a property is added on the website, in the app, or keyed in singly by the office (User or Admin). Bulk-uploaded listings are left out so office lead lists are never messaged.', status: 'Your property was added and is waiting for approval', cap: 1 },
   property_approved:{ label: 'Listing approved', help: 'The owner, when their listing goes live (status Approved).', status: 'Your property is approved and now visible to tenants', cap: 1, state: 'active' },
   interest:         { label: 'Interest received', help: 'The owner, when a tenant sends interest in their listing. Once per tenant.', status: 'A tenant ({by}) is interested in your property', cap: 3 },
   contact_view:     { label: 'Contact viewed', help: 'The owner, when a tenant views their contact number. Once per tenant.', status: 'Your contact number was viewed by {by}', cap: 3 },
@@ -64,7 +73,8 @@ const CATALOGUE = {
   offer:            { label: 'Offer raised', help: 'The owner, when a tenant offers a rent. {price} is the offer.', status: 'A tenant ({by}) offered Rs. {price} for your property', cap: 2 },
   report_notice:    { label: 'Listing reported', help: 'The owner, when their listing is reported. Never says who reported it — {by} is not filled here.', status: 'A report about your property was received and is under review', cap: 1, anonymous: true },
   property_expired: { label: 'Listing expired', help: 'The owner, when their listing expires.', status: 'Your property listing has expired — renew it to show it to tenants again', cap: 1, state: 'expired' },
-  tenant_added:     { label: 'Tenant requirement added', help: 'The tenant, when they post a requirement on the website or in the app.', status: 'Your rental requirement was received — we will send you matching properties', cap: 1 },
+  tenant_added:     { label: 'Tenant requirement added', help: 'The tenant, when a requirement is posted on the website, in the app, or by the office (User or Admin).', status: 'Your rental requirement was received — we will send you matching properties', cap: 1 },
+  payment_approved: { label: 'Payment approved / plan active', help: 'The owner or tenant, when their plan payment is confirmed — paid online (PayU "paid") or billed/approved by the office. Free plans are left out.', status: 'Your payment is confirmed and your Rent Pondy plan is now active', cap: 1 },
 };
 
 const mask = (p) => { const k = U.key10(p); return k.length === 10 ? k.slice(0, 2) + 'XXXXXX' + k.slice(8) : ''; };
@@ -99,6 +109,8 @@ function fill(spec, ev, a) {
     case 'by_masked': return a.anonymous ? '' : mask(ev.by);
     case 'price': return ev.price !== undefined ? String(ev.price) : '';
     case 'area': return String(ev.area || '');
+    case 'plan': return String(ev.plan || '');
+    case 'amount': return (ev.amount !== undefined && ev.amount !== null && ev.amount !== '') ? String(ev.amount) : '';
     default: return '';
   }
 }
@@ -131,7 +143,8 @@ async function byOwnerRequest(Model, since, key, extra) {
 }
 
 const EVENTS = {
-  property_added: async (since) => (await AddModel.find({ isDeleted: { $ne: true }, createdAt: { $gte: since }, createdBy: 'User', bulkUploadId: { $in: [null, ''] }, addedBy: { $in: [null, ''] } }).select(propSel).lean())
+  // User or Admin single adds (createdBy/addedBy no longer restricted); bulk uploads stay excluded (office lead lists must not be messaged).
+  property_added: async (since) => (await AddModel.find({ isDeleted: { $ne: true }, createdAt: { $gte: since }, bulkUploadId: { $in: [null, ''] } }).select(propSel).lean())
     .map((p) => ev(p, { key: 'property_added:' + p._id, at: p.createdAt })),
   property_approved: async (since) => (await AddModel.find({ isDeleted: { $ne: true }, status: 'active', updatedAt: { $gte: since } }).select(propSel).lean())
     .map((p) => ev(p, { key: 'property_approved:' + p._id, at: p.updatedAt })),
@@ -144,8 +157,23 @@ const EVENTS = {
   photo_request: (since) => byOwnerRequest(PhotoRequest, since, 'photo_request'),
   address_request: (since) => byOwnerRequest(AddressRequest, since, 'address_request'),
   offer: (since) => byOwnerRequest(Offer, since, 'offer', (r) => ({ price: r.offeredPrice })),
-  tenant_added: async (since) => (await BuyerAssistance.find({ isDeleted: { $ne: true }, createdAt: { $gte: since }, ra_postBy: 'User', phoneNumber: { $nin: [null, ''] } }).lean())
+  // Any poster (User or Admin); buyerassistances has no bulk-upload field, so nothing to exclude there.
+  tenant_added: async (since) => (await BuyerAssistance.find({ isDeleted: { $ne: true }, createdAt: { $gte: since }, phoneNumber: { $nin: [null, ''] } }).lean())
     .map((t) => ({ key: 'tenant_added:' + t._id, to: t.phoneNumber, toName: t.tenantName || t.raName, raId: t.Ra_Id, area: t.area || t.city || '', at: t.createdAt })),
+  // Payment approved / plan active — owner + tenant, online (PayU "paid") + office bill. One source per row;
+  // the 1/day cap collapses a person who has both an online 'paid' row and a bill the same day.
+  payment_approved: async (since) => {
+    const out = [];
+    for (const p of await PaymentPayU.find({ payustatususer: 'paid', removed: { $ne: true }, updatedAt: { $gte: since } }).lean())
+      out.push({ key: 'payment_approved:opay:' + p._id, to: p.phone, toName: p.firstname, rentId: p.rentId, plan: p.planName, amount: p.amount, at: p.updatedAt });
+    for (const p of await PaymentPayUBuyer.find({ payustatususer: 'paid', removed: { $ne: true }, updatedAt: { $gte: since } }).lean())
+      out.push({ key: 'payment_approved:tpay:' + p._id, to: p.phone, toName: p.firstname, raId: p.Ra_Id, plan: p.planName, amount: p.amount, at: p.updatedAt });
+    for (const b of await Bill.find({ createdAt: { $gte: since } }).lean())
+      out.push({ key: 'payment_approved:obill:' + b._id, to: b.ownerPhone, rentId: b.rentId, plan: b.planName, amount: b.netAmount, at: b.createdAt });
+    for (const b of await BuyerBill.find({ createdAt: { $gte: since } }).lean())
+      out.push({ key: 'payment_approved:tbill:' + b._id, to: b.ownerPhone, raId: b.Ra_Id, plan: b.planName, amount: b.netAmount, at: b.createdAt });
+    return out;
+  },
 };
 
 /** For the state actions: which listings are already in that state, so switching on sends none of them. */

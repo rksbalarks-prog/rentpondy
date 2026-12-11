@@ -342,20 +342,20 @@ const RentStaffReportStandalone = () => {
   const [hourlyStaff, setHourlyStaff] = useState('');
   const [hourlyDate, setHourlyDate] = useState('');
 
-  // Staff list for the Hourly Activity dropdown — sourced from the Users
-  // page (`/admin-all`) so the dropdown matches Staff Management exactly,
-  // independent of which adminNames happen to appear in the date range.
+  // Staff list for the Hourly Activity dropdown. This page is public (no login),
+  // so it uses the names-only `/admin-names` endpoint — `/admin-all` is now
+  // protected and returns admins' private details only to a logged-in admin.
   const [adminUsers, setAdminUsers] = useState([]);
   useEffect(() => {
     let cancelled = false;
     axios
-      .get(`${API}/admin-all`)
+      .get(`${API}/admin-names`)
       .then((res) => {
         if (cancelled) return;
         setAdminUsers(Array.isArray(res?.data) ? res.data : []);
       })
       .catch((err) => {
-        console.error('RentStaffReport: failed to load /admin-all:', err);
+        console.error('RentStaffReport: failed to load /admin-names:', err);
         if (!cancelled) setAdminUsers([]);
       });
     return () => { cancelled = true; };

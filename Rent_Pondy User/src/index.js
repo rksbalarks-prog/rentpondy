@@ -4,6 +4,7 @@ import './index.css';
 import App from './App';
 import reportWebVitals from './reportWebVitals';
 import RouterPage from './Components/RouterPage';
+import RolePrompt from './Components/RolePrompt';   // "Owner or Tenant?" after login
 import { Provider } from 'react-redux';
 import { store } from './red/store';
 import { registerBaseInterceptor, syncBaseFromPath } from './utils/cityBase';
@@ -28,6 +29,7 @@ const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
     <Provider store={store}>
       <RouterPage />
+      <RolePrompt />
     </Provider>
 );
 

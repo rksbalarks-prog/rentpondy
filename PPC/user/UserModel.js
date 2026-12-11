@@ -341,6 +341,13 @@ remarks: {
   enum: ['seller', 'buyer', 'visitor', 'noresponse', 'notinterested', 'ring', ''],  // Include empty string in allowed values
   default: ''
 },
+// What the user said they are, from the app's "Owner or Tenant?" pop-up after
+// login (owner, 1 Dec 2026). Kept apart from `remarks` (which staff edit): this is
+// what decides whether the app asks again. Choosing also sets remarks
+// seller / buyer and sends the matching WhatsApp template.
+userRole: { type: String, enum: ['owner', 'tenant', ''], default: '' },
+userRoleAt: { type: Date, default: null },
+userRoleWaAt: { type: Date, default: null },   // last WhatsApp template sent for the choice
 
         updatedBy: { type: String, default: null },
 

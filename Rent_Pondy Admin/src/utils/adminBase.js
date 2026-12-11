@@ -15,6 +15,15 @@ import axios from 'axios';
 
 export const ADMIN_BASES = ['ALL', 'PY', 'CH'];
 const STORAGE_KEY = 'adminBase';
+const TOKEN_KEY = 'adminToken';
+
+/** The admin session token (set at login). */
+export const getAdminToken = () => {
+  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
+};
+export const setAdminToken = (t) => {
+  try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+};
 
 /** Read the admin's selected base scope. Defaults to 'ALL'. */
 export const getAdminBase = () => {
@@ -59,10 +68,33 @@ export const registerAdminBaseInterceptor = () => {
       // Only tag calls to our own backend; leave third-party requests untouched.
       if (API && url.startsWith(API)) {
         config.params = { ...(config.params || {}), base: getAdminBase() };
+        // Carry the admin session token so the now-protected admin routes
+        // (admin-all, admin/:id, create/update/delete) accept the request.
+        const token = getAdminToken();
+        if (token) config.headers = { ...(config.headers || {}), Authorization: 'Bearer ' + token };
       }
     } catch (e) {
       /* never let the interceptor break a request */
     }
     return config;
   });
+
+  // If the backend says the token is missing/expired, drop the session and send
+  // the admin back to the login screen (rather than showing broken pages).
+  axios.interceptors.response.use(
+    (r) => r,
+    (err) => {
+      try {
+        const d = err && err.response && err.response.data;
+        if (d && d.code === 'TOKEN_INVALID') {
+          setAdminToken('');
+          localStorage.removeItem('isAuthenticated');
+          localStorage.removeItem('otpVerified');
+          const path = window.location.pathname;
+          if (!/\/admin$/.test(path)) window.location.reload();
+        }
+      } catch (e) { /* ignore */ }
+      return Promise.reject(err);
+    }
+  );
 };

@@ -3,6 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:rent_pondy_user/hub/pondy_hub.dart';
 
 import '../routes.dart';
 import 'api_service.dart';
@@ -206,6 +207,9 @@ class PushService {
   }
 
   void _routeTo(String route) {
+    // Tapped while another Pondy app is open inside this one: show this app
+    // first (lib/hub/).
+    PondyHub.backToHost();
     final ctx = navigatorKey.currentContext;
     if (ctx == null) return;
     // Detail deep-links carry the rentId; everything else routes normally.

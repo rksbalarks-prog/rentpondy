@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:rent_pondy_user/hub/pondy_pass.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
@@ -91,6 +92,9 @@ class AppState extends ChangeNotifier {
     _pointsBalance = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kPhone);
+    // One login for the Pondy apps (lib/hub/pondy_pass.dart): logged out
+    // here, so the others stop signing in by themselves.
+    await PondyPass.clear();
     notifyListeners();
   }
 
