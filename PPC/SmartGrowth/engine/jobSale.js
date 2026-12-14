@@ -148,6 +148,14 @@ module.exports = function makeJob(kit) {
     return '✅ Your job *' + (title || 'job') + '* (ID ' + jobId + ') is live on Pondy Job — ' +
       num(cost) + ' points used, balance ' + num(balance) + '.' + SIGN;
   }
+  // The server posts a job only when the app's mandatory Post Job fields are all
+  // filled (14 Dec 2026): say what is still needed, plus the points note if short.
+  function missingText(lead, missing, needPoints, cost, balance) {
+    return lead + '\n\n📝 Before it can go live, please add:\n• ' + missing.join('\n• ') +
+      (Number(needPoints) > 0 ? '\n\nPosting costs ' + cost + ' points; you have ' + balance + '.' : '') +
+      '\n\nTap *Fix job details* 👇' + SIGN;
+  }
+
   function needPointsText(lead, cost, balance) {
     return lead + ' Posting costs ' + num(cost) + ' points; you have ' + num(balance) +
       '. Buy points and we will post it automatically 👇';
@@ -190,6 +198,10 @@ module.exports = function makeJob(kit) {
         if (r.live) {
           return reply(bot, s, phone, '✅ Your job *' + (r.title || 'job') + '* (ID ' + r.jobId + ') is already live on Pondy Job.' + SIGN,
             [BTN.matchedCands, BTN.fixJob], key);
+        }
+        if ((r.missing || []).length) {
+          return reply(bot, s, phone, missingText('Your job *' + (r.title || 'job') + '* (ID ' + r.jobId + ') is saved as a draft.', r.missing, r.needPoints, r.cost, r.balance),
+            Number(r.needPoints) > 0 ? [BTN.fixJob, BTN.points] : [BTN.fixJob], key);
         }
         if (Number(r.needPoints) > 0) {
           return reply(bot, s, phone, needPointsText('Your job *' + (r.title || 'job') + '* (ID ' + r.jobId + ') is saved as a draft.', r.cost, r.balance),
@@ -285,6 +297,9 @@ module.exports = function makeJob(kit) {
       const r = await api('/wa-job/employer', { phone, form, wamid });
       if (r.posted) {
         await reply(bot, s, phone, liveText(r.title, r.jobId, r.cost, r.balance), [BTN.matchedCands, BTN.fixJob], key);
+      } else if ((r.missing || []).length) {
+        await reply(bot, s, phone, missingText('✅ Saved your job (ID ' + r.jobId + ') as a draft.', r.missing, r.needPoints, r.cost, r.balance),
+          Number(r.needPoints) > 0 ? [BTN.fixJob, BTN.points] : [BTN.fixJob], key);
       } else if (Number(r.needPoints) > 0) {
         await reply(bot, s, phone, needPointsText('✅ Saved your job (ID ' + r.jobId + ') as a draft.', r.cost, r.balance), [BTN.points, BTN.fixJob], key);
       } else {
