@@ -97,7 +97,17 @@ function classify(body) {
   if (/^\W*pondy\s*propert(y|ies)\W*$|brand_pp/.test(b)) return 'brand_pp';
   if (/^\W*pondy\s*jobs?\W*$|brand_job/.test(b)) return 'brand_job';
   // "Buy points" / "points" (owner, 7 Dec 2026) — before seller/buyer, as "buy points" contains "buy".
-  if (/(^|[^a-z])points?([^a-z]|$)|rp_points/.test(b)) return 'points';
+  if (/(^|[^a-z])points?([^a-z]|$)|rp_points|pj_points/.test(b)) return 'points';
+  // Pondy Job (owner, 14 Dec 2026): Employer / Job seeker, their "missing info" /
+  // "Fix job details" / "Fix my profile", "Post my job", "Matched jobs" /
+  // "Matched candidates" — before Rent's owner/tenant ones, as "Employer: missing
+  // info" also contains "missing". Generic words (points, app, web, more, pay now,
+  // a plain "matched") stay generic and are answered by the number's business.
+  if (/missing|fill|fix/.test(b) && /employer|seeker|(^|[^a-z])job|profile/.test(b)) return /seeker|profile/.test(b) ? 'fill_seeker' : 'fill_employer';
+  if (/(^|[^a-z])seekers?([^a-z]|$)|pj_seeker/.test(b)) return 'seeker';
+  if (/(^|[^a-z])employers?([^a-z]|$)|pj_employer/.test(b)) return 'employer';
+  if (/^\W*post\s*(my\s*|a\s*)?jobs?\W*$|pj_post/.test(b)) return 'post';
+  if (/match/.test(b) && /(^|[^a-z])jobs?([^a-z]|$)|candidate|pj_matched/.test(b)) return 'job_matched';
   if (/missing|fill|fix/.test(b) && /seller|buyer/.test(b)) return /buyer/.test(b) ? 'fill_buyer' : 'fill_seller';
   if (/(^|[^a-z])sell(er)?([^a-z]|$)|pp_seller/.test(b)) return 'seller';
   if (/(^|[^a-z])buy(er)?([^a-z]|$)|pp_buyer/.test(b)) return 'buyer';
@@ -108,8 +118,8 @@ function classify(body) {
   // "Fix owner details" / "Fix tenant details" are the reply-button titles (≤ 20 chars).
   if (/missing|fill[\s_]*(owner|tenant)|fix[\s_]*(owner|tenant)/.test(b)) return /tenant/.test(b) ? 'fill_tenant' : 'fill_owner';
   if (/match/.test(b)) return 'matched';
-  if (/download|(^|[^a-z])app([^a-z]|$)|rp_app/.test(b)) return 'app';
-  if (/website|rp_web|^web$/.test(b)) return 'web';
+  if (/download|(^|[^a-z])app([^a-z]|$)|rp_app|pj_app/.test(b)) return 'app';
+  if (/website|rp_web|pj_web|^web$/.test(b)) return 'web';
   if (/^\W*more\W*$|rp_more|more options/.test(b)) return 'more';
   if (/(^|[^a-z])owner([^a-z]|$)/.test(b))  return 'owner';
   if (/(^|[^a-z])tenant([^a-z]|$)/.test(b)) return 'tenant';
@@ -298,6 +308,8 @@ function planCardPayload(to, title, text, url, buttonText) {
 // are unchanged. A number's business (sg_brand) decides who answers a generic
 // tap ("Pay now", "More options", "hi"…); no row = Rent Pondy.
 const pp = require('./ppSale')({ buttonsPayload, planCardPayload, U, sg, blocks });
+// Pondy Job (Employer / Job seeker), same pattern, its own file (owner, 14 Dec 2026).
+const job = require('./jobSale')({ buttonsPayload, planCardPayload, U, sg, blocks });
 
 async function brandOf(phone) {
   try {
@@ -313,6 +325,7 @@ async function setBrand(phone, brand) {
 // when Pondy Property AND Pondy Job are both ready (owner's go-live order).
 const BRAND_CHOOSER = String(process.env.SG_BRAND_CHOOSER || '') === '1';
 const PP_INTENTS   = new Set(['brand_pp', 'seller', 'buyer', 'fill_seller', 'fill_buyer']);
+const JOB_INTENTS  = new Set(['brand_job', 'employer', 'seeker', 'fill_employer', 'fill_seeker', 'post', 'job_matched']);
 const RENT_INTENTS = new Set(['brand_rent', 'owner', 'tenant', 'fill_owner', 'fill_tenant']);
 function brandChooserPayload(to) {
   return buttonsPayload(to,
@@ -514,21 +527,19 @@ class RegisterBot {
         // anything generic goes to the business the number last chose.
         let brand;
         if (PP_INTENTS.has(intent)) { brand = 'pp'; await setBrand(phone, 'pp'); }
+        else if (JOB_INTENTS.has(intent)) { brand = 'job'; await setBrand(phone, 'job'); }
         else if (RENT_INTENTS.has(intent)) { brand = 'rent'; await setBrand(phone, 'rent'); }
         else brand = await brandOf(phone);
 
-        if (intent === 'brand_job') {
-          // Pondy Job on WhatsApp is not built yet: say so, and offer the other two.
-          await this.sendRaw(s, phone, buttonsPayload(phone,
-            '💼 *Pondy Job* on WhatsApp is coming soon 🙏\n\nமற்ற சேவைகள் 👇',
-            [{ id: 'brand_rent', title: 'Rent Pondy' }, { id: 'brand_pp', title: 'Pondy Property' }]), eventKey);
-        }
-        else if (intent === 'stop') await this.doStop(s, phone, eventKey, brand);
+        if (intent === 'stop') await this.doStop(s, phone, eventKey, brand);
         else if (BRAND_CHOOSER && (intent === 'greet' || (intent === 'other' && !(await SgBrand.exists({ phone: U.key91(phone) })))))
           await this.sendWelcome(s, phone, eventKey, intent === 'greet' ? GREET_COOLDOWN_MIN : OTHER_COOLDOWN_MIN, intent === 'greet', 'chooser');
         else if (intent === 'greet' || intent === 'other')
           await this.sendWelcome(s, phone, eventKey, intent === 'greet' ? GREET_COOLDOWN_MIN : OTHER_COOLDOWN_MIN, intent === 'greet', brand);
         else if (brand === 'pp') await pp.tap(this, s, phone, intent, eventKey);
+        // Pondy Job answers its own taps AND the generic ones (points / pay now /
+        // matched / app / web / more) of a number whose business is Pondy Job.
+        else if (brand === 'job') await job.tap(this, s, phone, intent === 'job_matched' ? 'matched' : intent, eventKey);
         else if (intent === 'brand_rent') await this.sendWelcome(s, phone, eventKey, 0, true, 'rent');
         else if (intent === 'paynow') await this.sendPlans(s, phone, eventKey);
         else if (intent === 'points') await this.sendPoints(s, phone, eventKey);
@@ -684,6 +695,7 @@ class RegisterBot {
     // The shared number: the 3-business chooser, or Pondy Property's own welcome.
     if (brand === 'chooser') { await this.sendRaw(s, phone, brandChooserPayload(phone), eventKey); return; }
     if (brand === 'pp') { await pp.sendWelcome(this, s, phone, eventKey); return; }
+    if (brand === 'job') { await job.sendWelcome(this, s, phone, eventKey); return; }
     // Two messages, back to back: [Owner] [Tenant] buttons, then the More options menu.
     if (await this.sendRaw(s, phone, welcomePayload(phone), eventKey)) {
       const moreKey = eventKey + ':more';
@@ -694,7 +706,7 @@ class RegisterBot {
   /** "stop" / "unsubscribe" / "block": confirm once, then block the number for
    *  every SmartGrowth sender (sg_blocks). Saying "hi" later unblocks it. */
   async doStop(s, phone, eventKey, brand) {
-    const name = brand === 'pp' ? 'Pondy Property' : 'Rent Pondy';
+    const name = brand === 'pp' ? 'Pondy Property' : brand === 'job' ? 'Pondy Job' : 'Rent Pondy';
     await this.sendRaw(s, phone, this.text(phone,
       'சரி 🙏 இனி உங்களுக்கு ' + name + ' messages அனுப்ப மாட்டோம்.\n\nமீண்டும் வேண்டுமென்றால் *hi* என்று அனுப்புங்கள். — ' + name), eventKey);
     await blocks.block(phone, 'whatsapp', 'typed stop (register bot)', 'WhatsApp');
@@ -864,6 +876,14 @@ class RegisterBot {
         await setBrand(phone, 'pp');
         try { await pp.submission(this, s, phone, form, token, wamid, eventKey); }
         catch (e) { this.say('  pp form failed: ' + e.message); await this.mark(eventKey, 'failed', e.message); }
+        continue;
+      }
+
+      // A Pondy Job Employer / Job seeker form — handled by Pondy Job's backend.
+      if (job.isJobForm(form, token)) {
+        await setBrand(phone, 'job');
+        try { await job.submission(this, s, phone, form, token, wamid, eventKey); }
+        catch (e) { this.say('  pj form failed: ' + e.message); await this.mark(eventKey, 'failed', e.message); }
         continue;
       }
 
@@ -1154,6 +1174,10 @@ class RegisterBot {
     // Pondy Property: payment results, "Finished" on the photo page, the app's Seller/Buyer choice.
     if (String(process.env.WA_SALE_KEY || '').trim()) {
       try { await pp.events(this, s, setBrand); } catch (e) { this.say('pp events failed: ' + e.message); }
+    }
+    // Pondy Job: points payment results, a draft job posted, the app's Employer/Job seeker choice.
+    if (String(process.env.WA_JOB_KEY || '').trim()) {
+      try { await job.events(this, s, setBrand); } catch (e) { this.say('pj events failed: ' + e.message); }
     }
     return this.sent;
   }
