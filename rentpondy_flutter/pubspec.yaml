@@ -1,7 +1,7 @@
 name: rent_pondy_user
 description: "Rent Pondy — Flutter port of the Rent Pondy user app."
 publish_to: 'none'
-version: 1.0.1+43
+version: 1.0.1+42
 
 environment:
   sdk: ^3.12.2
@@ -14,6 +14,8 @@ dependencies:
 
   # Networking
   http: ^1.2.2
+  # Pondy Job (hub copy) résumé PDF, 14 Dec 2026
+  printing: ^5.13.4
 
   # State management
   provider: ^6.1.2
@@ -137,7 +139,6 @@ flutter:
     # Pondy hub (lib/hub/): app logos + Pondy Property's images
     - assets/hub/
     - assets/hub_pp/images/
-    - assets/hub_pj/images/
     - assets/hub_pm/images/
     - assets/hub_pm/images/wedding_market/
     - assets/hub_pm/language/
