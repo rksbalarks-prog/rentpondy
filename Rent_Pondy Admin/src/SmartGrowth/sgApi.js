@@ -53,3 +53,7 @@ export const sgUrl = (path, params) => {
   const q = params ? new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString() : '';
   return SG_BASE + path + (q ? '?' + q : '');
 };
+
+/** Any verb: sgRequest('put', '/ai/settings', { params, body }) — the AI Agent page needs PUT and DELETE. */
+export const sgRequest = (method, path, { params, body } = {}) =>
+  http.request({ method, url: path, params, data: body }).then(unwrap, rethrow);

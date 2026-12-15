@@ -55,6 +55,7 @@ const ALL_FILES = [
   { key: "YouTube", label: "YouTube (channel, videos, comments)", section: "Communication" },
   // Autobot — ported from PM_Matri_Admin's AI & Automation > Autobot
   { key: "Autobot WhatsApp Bot", label: "WhatsApp Bot (runs)", section: "Autobot" },
+  { key: "Autobot WhatsApp AI Agent", label: "WhatsApp AI Agent", section: "Autobot" },
   { key: "Autobot Reminder Bot", label: "Reminder Bot", section: "Autobot" },
   { key: "Autobot New User Bot", label: "New User Bot", section: "Autobot" },
   { key: "Autobot WhatsApp Report", label: "WhatsApp Bot Report", section: "Autobot" },

@@ -219,6 +219,7 @@ import SgLimits from './SmartGrowth/SgLimits';
 import SgMedia from './SmartGrowth/SgMedia';
 import SgBotRuns from './SmartGrowth/SgBotRuns';
 import SgReminder from './SmartGrowth/SgReminder';
+import SgAiAgent from './SmartGrowth/SgAiAgent';
 import SgNewUserBot from './SmartGrowth/SgNewUserBot';
 import SgBotReport from './SmartGrowth/SgBotReport';
 import Youtube from './Youtube/Youtube';
@@ -456,6 +457,7 @@ const routes = [
   { path: "/sg-media",                  element: <SgMedia />,                    permissionKey: "SG Media Library" },
   { path: "/sg-bot",                    element: <SgBotRuns />,                  permissionKey: "Autobot WhatsApp Bot" },
   { path: "/sg-reminder",               element: <SgReminder />,                 permissionKey: "Autobot Reminder Bot" },
+  { path: "/sg-ai-agent",               element: <SgAiAgent />,                  permissionKey: "Autobot WhatsApp AI Agent" },
   { path: "/sg-newuser",                element: <SgNewUserBot />,               permissionKey: "Autobot New User Bot" },
   { path: "/sg-bot-report",             element: <SgBotReport />,                permissionKey: "Autobot WhatsApp Report" },
   { path: "/youtube",                   element: <Youtube />,                    permissionKey: "YouTube" },
