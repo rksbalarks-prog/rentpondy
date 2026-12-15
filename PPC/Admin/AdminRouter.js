@@ -350,7 +350,7 @@ const officeMobileMap = require('../utils/officeMobileMap');
 const { getOfficeOtpNumbers } = require('../utils/otpNumbers'); // DB-backed OTP recipients (admin panel), file fallback
 const { sendOtpSms } = require('../utils/smsSender'); // ✅ Correct import
 const { generateOTP, isWithinAllowedTime } = require('../utils/helpers');
-const whatsapp = require('../services/whatsapp'); // SmartGrowth AI WhatsApp campaign API
+const axios = require('axios');
 const AdminLogin = require('../Admin/AdminModel')
 const firebaseAdmin = require('../config/firebaseAdmin'); // verifies Firebase ID tokens
 const { signAdminToken, requireAdmin, isSuper, stripSecret } = require('../utils/adminAuth');
@@ -592,9 +592,8 @@ router.post('/adminlogin-rent', async (req, res) => {
         admin.lastLogin = new Date();
         await admin.save();
 
-        // Password is correct. Hand back a session token now. Marketing logs in
-        // without OTP so it needs the token here; other roles get a fresh one at
-        // OTP verify, but either token is valid, so returning it here is safe.
+        // Session token for the now-protected admin routes (marketing uses it
+        // right away; other roles also get a fresh one at OTP verify).
         const token = signAdminToken({ name: admin.name, role: admin.role, base: admin.base });
 
         return res.status(200).json({
@@ -722,7 +721,7 @@ router.get('/get-admin-logs', async (req, res) => {
 
 
 // Names-only list for staff dropdowns (incl. the public /rent-staff-report
-// page). No passwords, no mobiles, no Aadhaar — nothing sensitive leaks.
+// page). No passwords, mobiles or Aadhaar — nothing sensitive leaks.
 router.get('/admin-names', async (req, res) => {
     try {
         const users = await AdminLogin.find({}, 'name role base').lean();
@@ -786,21 +785,30 @@ router.post('/admin-creates', requireAdmin, async (req, res) => {
     
     const whatsappMessage = `🎉 New Admin Created\n\n📋 Details:\nName: ${savedUser.name}\nRole: ${savedUser.role}\nOffice: ${savedUser.office}\nMobile: ${savedUser.mobile}\n\n✅ Created by: ${createdByAdmin}\n\n⏰ Created on: ${new Date().toLocaleString()}`;
 
-    // One campaign call covers every ADMIN number. Template-only provider, so
-    // `whatsappMessage` is logged for the audit trail but not transmitted —
-    // recipients get the approved template (SMARTGROWTH_NOTIFY_TEMPLATE_ID).
-    if (adminNumbers.length > 0) {
-      console.log(`ℹ️ [AdminRouter] new-admin notify (body not delivered): ${whatsappMessage.replace(/\s+/g, ' ').slice(0, 160)}`);
-      whatsapp
-        .sendCampaign({
-          phoneNumbers: adminNumbers,
-          campaignName: 'newadmin',
-          templateId: whatsapp.TEMPLATES.notify(),
-        })
-        .catch((msgErr) => {
-          console.error('Failed to send WhatsApp to admin numbers:', msgErr.message);
+    // Send message to all ADMIN numbers (Asynchronously - no await to speed up response)
+    adminNumbers.forEach((number) => {
+      try {
+        const phoneWithCountry = number.startsWith('91') || number.startsWith('+') ? number : '91' + number;
+        axios.post(
+          'https://app.onemsg.io/api/create-message',
+          new URLSearchParams({
+            appkey: process.env.ONEMSG_APPKEY,
+            authkey: process.env.ONEMSG_AUTHKEY,
+            to: phoneWithCountry,
+            message: whatsappMessage
+          }),
+          {
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded'
+            }
+          }
+        ).catch((msgErr) => {
+          console.error(`Failed to send WhatsApp to ${number}:`, msgErr.message);
         });
-    }
+      } catch (msgErr) {
+        console.error(`Error setting up WhatsApp to ${number}:`, msgErr.message);
+      }
+    });
 
     res.status(201).json(savedUser);
   } catch (err) {
@@ -809,8 +817,7 @@ router.post('/admin-creates', requireAdmin, async (req, res) => {
 });
 
 
-// Get all users. Locked, and the plain-text password is only ever returned to
-// a SuperAdmin (the Users page column); everyone else gets it stripped.
+// Get all users
 router.get('/admin-all', requireAdmin, async (req, res) => {
     try {
         const users = await AdminLogin.find();
@@ -850,7 +857,7 @@ router.post('/admin-updates/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// ✅ Get One Admin. Locked; plain password only to a SuperAdmin.
+// ✅ Get One Admin
 router.get('/admin/:id', requireAdmin, async (req, res) => {
   try {
     const user = await AdminLogin.findById(req.params.id);

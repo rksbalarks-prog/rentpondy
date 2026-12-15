@@ -24,7 +24,9 @@ import NotificationCountRouter from './NotificationCount/NotificationCountRouter
 // the Firebase OTP login path. Default-imported because the module is CommonJS.
 import firebaseAdmin from './config/firebaseAdmin.js';
 
-// WhatsApp (SmartGrowth AI campaign API) — internal send routes
+// Import whatsapp routes
+import whatsappRoutes from "./routes/whatsappRoutes.js";
+// WhatsApp Cloud API (Meta) — inbound webhook + send routes
 import whatsappCloudRoutes from "./routes/whatsappWebhook.js";
 // WhatsApp bulk-send test console (additive, passcode-gated, self-contained)
 import whatsappTestRoutes from "./WhatsappTest/WhatsappTestRouter.js";
@@ -110,7 +112,7 @@ import RcmRouter from "./Rcm/RcmRouter.js"; // Call Management (/process/dashboa
 // Adexpress classified-weekly importer (additive: own collections + own routes)
 import AdExpressRouter from './AdExpress/AdExpressRouter.js';
 import adExpressSchedule from './AdExpress/schedule.js';
-import autoExpire from './AutoExpire/index.js'; // nightly auto-expire (own collections + /auto-expire/* routes)
+import autoExpire from './AutoExpire/index.js'; // nightly auto-expire
 // SmartGrowth WhatsApp panel ported from PM_Matri_Admin (own sg_* collections + /sg/* routes)
 import smartGrowth from './SmartGrowth/index.js';
 // YouTube panel ported from PM_Matri_Admin's Communication > YouTube (own yt_* collections + /yt/* routes)
@@ -893,34 +895,35 @@ app.use('/PPC', UserCallRouter); // My Called List + admin User Call List (reads
 app.use('/PPC', NotificationCountRouter); // badge count: /notification-user-count
 app.use('/PPC/', whiteTownRoutes);
 app.use('/PPC', SingleSendRoutes);
-app.use("/PPC", PMRouter); // PM WhatsApp: /send-text, /pm-history, /pm-stats
+app.use("/PPC", whatsappRoutes);
+app.use("/PPC", PMRouter); // PM WhatsApp Credentials & Message routes
 app.use("/PPC", PmBulkRouter); // PM Bulk WhatsApp routes
-app.use("/PPC/api/bulk-whatsapp", BulkWhatsappRouter); // Admin Bulk WhatsApp (campaign API + large file uploads)
+app.use("/PPC/api/bulk-whatsapp", BulkWhatsappRouter); // Admin Bulk WhatsApp (Wasender + large file uploads)
 app.use("/PPC", RcmRouter); // Call Management (/process/dashboard/rp.wfh) routes
 app.use("/PPC", AdExpressRouter); // Adexpress import: /adexpress/* (staging only)
-app.use("/PPC", autoExpire.router); // Auto-expire: /auto-expire/status, /preview, /run-now, /mode
+app.use("/PPC", autoExpire.router); // auto-expire: /auto-expire/*
 app.use("/PPC", smartGrowth); // SmartGrowth WhatsApp: /sg/* (Chats, Send, Templates, Status, Report, Autobot ...)
-app.use("/PPC", youtube); // YouTube: /yt/* (connect, channel, videos, comments) + /auto/* (auto-publish)
+app.use("/PPC", youtube); // YouTube: /yt/* (connect, channel, videos, comments)
 app.use("/PPC", pondyHub.router); // Pondy Pass shared login: /hub/sso, /hub/config, /hub/direct-ticket, /hub/admin/*
 app.use("/PPC", platformConfig.router); // City Settings: /platform-config, /admin/platform-config (Chennai on/off, 9 Dec 2026)
 app.use("/PPC", stayFinder); // Stay Finder: /stay-finder/* (Google Places -> Place To Stay, admin, 9 Dec 2026)
 app.use("/PPC", touristScrape); // Tourist Scrape: /tourist-scrape/* (Google Places attractions, PM rules, admin, 9 Dec 2026)
 
-// YouTube auto-publish tick (every 5 min). Guarded by the YT_AUTO_CRON env flag;
-// even when scheduled, NOTHING posts unless the admin switches (autoOn + shortsOn)
-// are on. See Youtube/autoEngine.js.
+// YouTube auto-publish tick (every 5 min). Guarded by YT_AUTO_CRON; nothing
+// posts unless the admin switches (autoOn + shortsOn) are on. See Youtube/autoEngine.js.
 if (process.env.YT_AUTO_CRON === '1') {
   cron.schedule('*/5 * * * *', () => { ytAuto.run(false).catch((e) => console.error('[yt-auto]', e.message)); });
   console.log('[yt-auto] 5-min auto-publish cron scheduled (switches still control posting)');
 }
 // app.use("/PPC", RoleAccessRouter); // Roles Access routes
 
-// ── WhatsApp (SmartGrowth AI campaign API) ───────────────────────────────────
-// Mounted at BOTH root and /PPC so the routes resolve no matter how nginx
+// ── Meta WhatsApp Cloud API (inbound webhook + send) ─────────────────────────
+// Mounted at BOTH root and /PPC so Meta's callback works no matter how nginx
 // forwards the path:
-//   http://localhost:5005/api/send-whatsapp       (root, for local curl test)
-//   https://rentpondy.com/PPC/api/send-whatsapp   (public, via nginx)
-// Both send routes enforce their own x-api-key (WA_INTERNAL_API_KEY).
+//   http://localhost:5005/webhook       (root, for local curl test)
+//   https://rentpondy.com/PPC/webhook   (public, via nginx)
+// The /webhook handlers are intentionally NOT behind any auth (Meta calls them
+// unauthenticated). The /api/send-whatsapp route enforces its own x-api-key.
 app.use(whatsappCloudRoutes);
 app.use("/PPC", whatsappCloudRoutes);
 
@@ -959,8 +962,7 @@ app.listen(PORT, () => {
   adminExcelMail.start();
   // Nightly Adexpress pickup: newest issue -> rent ads -> PreApproved.
   adExpressSchedule.start();
-  // Nightly auto-expire (03:00 IST). Starts in dry-run: reports only.
-  autoExpire.start();
+  autoExpire.start(); // nightly auto-expire, 03:00 IST, dry-run by default
   // SmartGrowth Autobot / action-message scheduler. Asleep unless SMARTGROWTH_RUNNER=1.
   smartGrowth.scheduler.start();
   // WhatsApp Owner/Tenant registration responder. Asleep unless SG_REGISTER_BOT=1.

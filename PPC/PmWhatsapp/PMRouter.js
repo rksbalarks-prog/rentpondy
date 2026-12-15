@@ -1,26 +1,60 @@
 const express = require("express");
 const router = express.Router();
 const PM = require("./PMModel");
-const whatsapp = require("../services/whatsapp");
+const { createWasender } = require("wasenderapi");
 require("dotenv/config");
 
-// ── SmartGrowth AI credentials check on startup ──────────────────────────────
-if (!whatsapp.isConfigured()) {
-  console.error("❌ MISSING ENV VARS: SMARTGROWTH_TOKEN or SMARTGROWTH_API_CODE not set in .env");
+// ── Wasender initialization ──────────────────────────────────────────────────
+let wasender = null;
+
+function initializeWasender() {
+  if (wasender) return wasender;
+
+  const apiKey = process.env.WASENDER_API_KEY;
+  const accessToken = process.env.WASENDER_PERSONAL_ACCESS_TOKEN;
+  const webhookSecret = process.env.WASENDER_WEBHOOK_SECRET;
+
+  if (!apiKey || !accessToken) {
+    console.error(
+      "❌ Wasender initialization failed: Missing WASENDER_API_KEY or WASENDER_PERSONAL_ACCESS_TOKEN in .env"
+    );
+    return null;
+  }
+
+  try {
+    wasender = createWasender(
+      apiKey,
+      accessToken,
+      undefined,
+      undefined,
+      {
+        enabled: true,
+        maxRetries: 3
+      },
+      webhookSecret
+    );
+    console.log("✅ Wasender initialized successfully");
+  } catch (err) {
+    console.error("❌ Failed to initialize Wasender:", err.message);
+  }
+
+  return wasender;
+}
+
+// ── Verify credentials on startup ─────────────────────────────────────────────
+if (!process.env.WASENDER_API_KEY || !process.env.WASENDER_PERSONAL_ACCESS_TOKEN) {
+  console.error("❌ MISSING ENV VARS: WASENDER_API_KEY or WASENDER_PERSONAL_ACCESS_TOKEN not set in .env");
 } else {
-  console.log("✅ SmartGrowth AI WhatsApp credentials found (PM single send)");
+  console.log("✅ Wasender credentials found, initializing...");
+  initializeWasender();
 }
 
 /**
  * POST /send-text
- *
- * NOTE: SmartGrowth is a template-only campaign API — the `text` body is stored
- * for the audit trail but the recipient receives the approved template. Point
- * this flow at its own template with SMARTGROWTH_NOTIFY_TEMPLATE_ID.
  */
 router.post("/send-text", async (req, res) => {
   try {
-    const { to, text, campaignName, templateId } = req.body;
+    const { to, text } = req.body;
 
     // Validation
     if (!to || !String(to).trim()) {
@@ -30,8 +64,18 @@ router.post("/send-text", async (req, res) => {
       return res.status(400).json({ success: false, message: "Message content is required" });
     }
 
-    const phoneNumber = whatsapp.normalizePhone(to);
-    if (!phoneNumber) {
+    // Format phone number
+    let phoneNumber = String(to).trim().replace(/[\s\-()]/g, "");
+    if (!phoneNumber.startsWith("+")) {
+      if (phoneNumber.startsWith("91") && phoneNumber.length === 12) {
+        phoneNumber = "+" + phoneNumber;
+      } else {
+        phoneNumber = "+91" + phoneNumber.slice(-10);
+      }
+    }
+
+    const digitsOnly = phoneNumber.replace(/\D/g, "");
+    if (digitsOnly.length < 10) {
       return res.status(400).json({ success: false, message: "Invalid phone number format" });
     }
 
@@ -40,35 +84,44 @@ router.post("/send-text", async (req, res) => {
     let messageId = null;
     let deliveryStatus = "failed";
     let errorMessage = null;
-    let apiResponse = null;
+    let wasenderResponse = null;
 
     try {
-      if (!whatsapp.isConfigured()) {
+      const wasenderClient = initializeWasender();
+
+      if (!wasenderClient) {
         return res.status(503).json({
           success: false,
-          message: "WhatsApp is not configured. Set SMARTGROWTH_TOKEN and SMARTGROWTH_API_CODE in .env."
+          message: "Wasender service is not initialized. Check your environment variables."
         });
       }
 
-      console.log("📤 Sending to SmartGrowth AI campaign API...");
+      const payload = {
+        messageType: "text",
+        to: phoneNumber,
+        text: text.trim()
+      };
 
-      apiResponse = await whatsapp.sendCampaign({
-        phoneNumbers: [phoneNumber],
-        campaignName: campaignName || "pmsingle",
-        templateId: templateId || whatsapp.TEMPLATES.notify(),
-      });
+      console.log("📤 Sending to Wasender API...");
 
-      messageId = apiResponse.campaignName;
-      deliveryStatus = "sent";
-      console.log("✅ Message sent successfully! Campaign:", messageId);
+      wasenderResponse = await wasenderClient.send(payload);
+
+      console.log("✅ Wasender Response:", JSON.stringify(wasenderResponse, null, 2));
+
+      if (wasenderResponse && wasenderResponse.response) {
+        messageId = wasenderResponse.response.messageId || wasenderResponse.response.id || null;
+        deliveryStatus = "sent";
+        console.log("✅ Message sent successfully! ID:", messageId);
+      } else {
+        deliveryStatus = "failed";
+        errorMessage = "Unexpected response from Wasender API";
+        console.error("❌ Unexpected response:", errorMessage);
+      }
     } catch (apiErr) {
-      console.error("❌ SmartGrowth API Error:", apiErr.message);
+      console.error("❌ Wasender API Error:", apiErr.message);
+      console.error("❌ Error Details:", apiErr);
       deliveryStatus = "failed";
-      errorMessage =
-        apiErr.response?.data?.message ||
-        (apiErr.response?.data && JSON.stringify(apiErr.response.data).slice(0, 300)) ||
-        apiErr.message ||
-        "Failed to connect to WhatsApp service";
+      errorMessage = apiErr.message || "Failed to connect to WhatsApp service";
     }
 
     // Save to DB
@@ -81,8 +134,8 @@ router.post("/send-text", async (req, res) => {
       sentAt: new Date(),
       errorMessage: deliveryStatus === "failed" ? errorMessage : null,
       metadata: {
-        api: "smartgrowthai",
-        apiResponse: apiResponse || null,
+        api: "wasender",
+        wasenderResponse: wasenderResponse || null,
         originalRequest: { to, text }
       }
     });

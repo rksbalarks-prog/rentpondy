@@ -249,31 +249,6 @@ router.patch('/rcm/calls/:id/status', requireRcmAuth, async (req, res) => {
     // Non-admins can only update their own records.
     if (req.staff.role !== 'ADMIN') filter.agentUsername = req.staff.username;
 
-    // Cross-record race guard: when transitioning to a final outcome, fetch
-    // the target's number and refuse if another call for that number was
-    // already finalized. Catches the POST→PATCH window where two staff dial
-    // the same number in parallel (both POSTs see no prior final record, both
-    // create Ring rows, then both try to mark Interested).
-    if (status !== 'Ring') {
-      const target = await RcmCall.findOne(filter).select('number').lean();
-      if (!target) return res.status(404).json({ error: 'Call not found' });
-
-      const conflict = await RcmCall.findOne({
-        _id: { $ne: target._id },
-        number: target.number,
-        status: { $ne: 'Ring' },
-      })
-        .select('agentUsername status createdAt')
-        .lean();
-      if (conflict) {
-        const when = new Date(conflict.createdAt).toLocaleString();
-        return res.status(409).json({
-          error: `Another agent already finalized this number on ${when} (${conflict.agentUsername} → ${conflict.status}). Cannot finalize again.`,
-          conflict,
-        });
-      }
-    }
-
     const update = { status };
 
     if (status === 'Interested' && interestedDetails && typeof interestedDetails === 'object') {

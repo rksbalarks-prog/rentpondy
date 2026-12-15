@@ -2,7 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const RolePermission = require('../AdminRolls/AdminRollModel');
-const whatsapp = require("../services/whatsapp");
+const axios = require("axios");
 
 
 // Get all role permissions
@@ -20,26 +20,28 @@ router.get('/get-role-permissions', async (req, res) => {
 
 
 
-// Send a WhatsApp message via the SmartGrowth AI campaign API.
-// Template-only provider: `message` is not transmitted — the recipient gets the
-// approved template (SMARTGROWTH_NOTIFY_TEMPLATE_ID).
 router.post("/send-message", async (req, res) => {
   try {
-    const { to, message, campaignName, templateId } = req.body;
+    const { to, message } = req.body;
 
-    if (message) {
-      console.log(`ℹ️ [AdminRoll] body not delivered (template-only): ${String(message).slice(0, 120)}`);
-    }
+    const response = await axios.post(
+      "https://app.onemsg.io/api/create-message",
+      new URLSearchParams({
+        appkey: process.env.ONEMSG_APPKEY,
+        authkey: process.env.ONEMSG_AUTHKEY,
+        to,
+        message
+      }),
+      {
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded"
+        }
+      }
+    );
 
-    const result = await whatsapp.sendCampaign({
-      phoneNumbers: [to],
-      campaignName: campaignName || "adminroll",
-      templateId: templateId || whatsapp.TEMPLATES.notify(),
-    });
-
-    res.json(result);
+    res.json(response.data);
   } catch (err) {
-    res.status(500).json(err.response?.data || { error: err.message });
+    res.status(500).json({ error: err.message });
   }
 });
 
