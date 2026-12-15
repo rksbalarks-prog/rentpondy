@@ -307,9 +307,27 @@ function planCardPayload(to, title, text, url, buttonText) {
 // Pondy Property (Seller / Buyer) lives in its own file; Rent's code paths here
 // are unchanged. A number's business (sg_brand) decides who answers a generic
 // tap ("Pay now", "More options", "hi"…); no row = Rent Pondy.
-const pp = require('./ppSale')({ buttonsPayload, planCardPayload, U, sg, blocks });
+// aiHooks: filled below once the AI agent exists — PP / PJ payment results reach it.
+const aiHooks = {};
+const pp = require('./ppSale')({ buttonsPayload, planCardPayload, U, sg, blocks, hooks: aiHooks });
 // Pondy Job (Employer / Job seeker), same pattern, its own file (owner, 14 Dec 2026).
-const job = require('./jobSale')({ buttonsPayload, planCardPayload, U, sg, blocks });
+const job = require('./jobSale')({ buttonsPayload, planCardPayload, U, sg, blocks, hooks: aiHooks });
+
+// The WhatsApp AI Agent (owner, 15 Dec 2026: "same like PM, in RP, PP, PJ"): a
+// TYPED message from a lead it looks after is answered by the AI, which uses the
+// bot's own messages (forms, matches, plan cards…) as its tools. Off until a
+// business is switched to pilot / leads in AI Agent > Settings.
+function rentAppCard(to, which) {
+  return which === 'web'
+    ? planCardPayload(to, '🌐 rentpondy.com', '*🌐 rentpondy.com*\nBrowse every rental home in Pondicherry on our website.', SITE_URL, 'Visit website')
+    : planCardPayload(to, '📲 Rent Pondy app', '*📲 Rent Pondy app*\nSearch homes, list your property and get owner contacts — all in the app.', APP_URL, 'Download app');
+}
+const ai = require('./aiAgent')({ pp, job, sg, blocks, flowPayload, buttonsPayload, planCardPayload, missingOf, OWNER_REQUIRED, TENANT_REQUIRED, rentAppCard });
+aiHooks.paid = ai.paid;
+aiHooks.payFailed = ai.payFailed;
+let aiTickBusy = false;
+/** The "More options" list — not sent in the middle of an AI answer. */
+const isMoreMenu = (p) => !!(p && p.interactive && p.interactive.type === 'list' && p.interactive.action && p.interactive.action.button === 'More options');
 
 async function brandOf(phone) {
   try {
@@ -465,6 +483,7 @@ class RegisterBot {
     const num = U.key91(to);
     if (!/^\d{11,15}$/.test(num)) { this.say('  skip ' + to + ' (bad number)'); await this.mark(eventKey, 'failed', 'number did not normalise'); return false; }
     if (await blocks.isBlocked(num)) { this.say('  skip ' + num + ' (blocked)'); await this.mark(eventKey, 'blocked', 'number asked us to stop'); return false; }
+    if (this._aiTurn && isMoreMenu(payload)) { await this.mark(eventKey, 'skipped', 'more options menu not sent during an AI answer'); return true; }
     payload.to = num;
     const r = await sg.request('POST', '/api/send-raw-message', payload, 60, s);
     // HTTP 2xx is NOT enough: SmartGrowth can answer 200 with Meta's refusal in
@@ -479,6 +498,10 @@ class RegisterBot {
     await this.mark(eventKey, ok ? 'sent' : 'failed', '[' + kind + '] HTTP ' + r.code + ' ' + said);
     this.say('  ' + (ok ? 'sent' : 'FAILED') + ' [' + kind + '] -> ' + num + (ok ? '' : ' ' + said.slice(0, 160)));
     if (ok) this.sent++;
+    // The AI agent: what a tool sent (it sees exactly what the customer got), and
+    // what the bot itself sent a number the AI looks after (its record).
+    if (this._cap) this._cap.push({ ok, text: ai.previewOf(payload) });
+    else if (ok && !this._aiTurn) ai.botSaid(num, payload).catch(() => {});
     return ok;
   }
 
@@ -530,6 +553,16 @@ class RegisterBot {
         else if (JOB_INTENTS.has(intent)) { brand = 'job'; await setBrand(phone, 'job'); }
         else if (RENT_INTENTS.has(intent)) { brand = 'rent'; await setBrand(phone, 'rent'); }
         else brand = await brandOf(phone);
+
+        // The AI agent first, for TYPED text and taps on the AI's own option
+        // buttons — only for a lead it looks after; otherwise (or when it cannot
+        // answer now) the bot answers below as it always did.
+        if (intent !== 'stop' && (intent === 'other' || await ai.isOptionTap(phone, body)) &&
+            await ai.reply(this, s, phone, brand, body, last.wamid, msgs)) {
+          await this.mark(eventKey, 'sent', 'answered by the AI agent');
+          continue;
+        }
+        if (intent !== 'other') ai.noteEvent(phone, 'tapped / typed "' + body.slice(0, 80) + '" (the bot answers it)').catch(() => {});
 
         if (intent === 'stop') await this.doStop(s, phone, eventKey, brand);
         else if (BRAND_CHOOSER && (intent === 'greet' || (intent === 'other' && !(await SgBrand.exists({ phone: U.key91(phone) })))))
@@ -876,6 +909,7 @@ class RegisterBot {
         await setBrand(phone, 'pp');
         try { await pp.submission(this, s, phone, form, token, wamid, eventKey); }
         catch (e) { this.say('  pp form failed: ' + e.message); await this.mark(eventKey, 'failed', e.message); }
+        ai.noteEvent(phone, 'submitted a Pondy Property ' + (/^buyer/.test(token) || Object.keys(form).includes('buyer_name') ? 'buyer' : 'seller') + ' form' + (/fix-/.test(token) ? ' (missing details)' : '')).catch(() => {});
         continue;
       }
 
@@ -884,6 +918,7 @@ class RegisterBot {
         await setBrand(phone, 'job');
         try { await job.submission(this, s, phone, form, token, wamid, eventKey); }
         catch (e) { this.say('  pj form failed: ' + e.message); await this.mark(eventKey, 'failed', e.message); }
+        ai.noteEvent(phone, 'submitted a Pondy Job ' + (/^seeker/.test(token) || Object.keys(form).includes('seeker_name') ? 'job seeker' : 'employer (job)') + ' form' + (/fix-/.test(token) ? ' (missing details)' : '')).catch(() => {});
         continue;
       }
 
@@ -894,6 +929,7 @@ class RegisterBot {
       if (fix) {
         try { await this.applyFix(s, phone, form, fix[1], Number(fix[2]), wamid, eventKey); }
         catch (e) { this.say('  update failed: ' + e.message); await this.mark(eventKey, 'failed', e.message); }
+        ai.noteEvent(phone, 'filled the ' + fix[1] + ' missing-details form (ID ' + fix[2] + ')').catch(() => {});
         continue;
       }
 
@@ -914,6 +950,7 @@ class RegisterBot {
           photoRef,
         });
       } catch (e) { this.say('  save failed: ' + e.message); }
+      ai.noteEvent(phone, 'submitted the Rent Pondy ' + intent + ' form' + (rentId ? ' -> listing ID ' + rentId + ' (not live until a plan is paid)' : '') + (raId ? ' -> rental request ID ' + raId : '')).catch(() => {});
 
       // Acknowledge inside the open 24h window, with the "Pay now" button.
       if (intent === 'owner' && rentId) {
@@ -1089,6 +1126,8 @@ class RegisterBot {
           : '❌ Your payment for ' + p.planName + ' (' + amt + ') did not go through.\n\nNo money was taken. Tap *Buy points* to try again. — Rent Pondy';
         await this.reply(s, p.phone, text, st === 'paid' ? [BTN.matched] : [BTN.points], key);
         this.say('points payment ' + st + ' for ' + p.phone + ' (' + p.planName + ') -> confirmation sent');
+        if (st === 'paid') await ai.paid(p.phone, 'rent', 'points ' + p.planName + ' ' + amt);
+        else await ai.payFailed(p.phone, 'rent', 'points ' + p.planName + ' ' + amt);
         continue;
       }
 
@@ -1133,6 +1172,8 @@ class RegisterBot {
         : [BTN.payNow];
       await this.reply(s, p.phone, text, buttons, key);
       this.say('payment ' + st + ' for ' + p.phone + ' (' + p.intent + ', ' + p.planName + ') -> confirmation sent');
+      if (st === 'paid') await ai.paid(p.phone, 'rent', p.intent + ' plan ' + p.planName + ' ' + amt);
+      else await ai.payFailed(p.phone, 'rent', p.intent + ' plan ' + p.planName + ' ' + amt);
     }
   }
 
@@ -1178,6 +1219,16 @@ class RegisterBot {
     // Pondy Job: points payment results, a draft job posted, the app's Employer/Job seeker choice.
     if (String(process.env.WA_JOB_KEY || '').trim()) {
       try { await job.events(this, s, setBrand); } catch (e) { this.say('pj events failed: ' + e.message); }
+    }
+    // The AI agent's day (follow-ups, new leads, staff requests) — detached, at most
+    // once a minute, so its OpenAI calls never hold up the 10-second reply poll.
+    if (!aiTickBusy) {
+      aiTickBusy = true;
+      const tb = new RegisterBot();
+      ai.tick(tb, s)
+        .then((n) => { if (n || tb.log.some((l) => /!/.test(l))) console.log('[SmartGrowth AI] ' + tb.log.join(' | ').slice(0, 3000)); })
+        .catch((e) => console.warn('[SmartGrowth AI] tick failed:', e.message))
+        .finally(() => { aiTickBusy = false; });
     }
     return this.sent;
   }
@@ -1248,4 +1299,11 @@ async function sendRoleTemplate(phone10, role) {
   return { sent: ok, reason: ok ? '' : ('HTTP ' + r.code + ' ' + said.slice(0, 120)) };
 }
 
-module.exports = { RegisterBot, classify, isFormBody, flowPayload, intentOfForm, budgetRange, notifyPhotosDone, sendRoleTemplate };
+/** The AI agent's admin actions (routes/ai.js) need a bot and the SmartGrowth account. */
+async function aiWithBot(work) {
+  const s = await activeSettings();
+  if (!s.apiToken) return { ok: false, why: 'no SmartGrowth token (SG_REGISTER_TOKEN)' };
+  return work(new RegisterBot(), s);
+}
+
+module.exports = { RegisterBot, classify, isFormBody, flowPayload, intentOfForm, budgetRange, notifyPhotosDone, sendRoleTemplate, ai, aiWithBot };

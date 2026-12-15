@@ -296,8 +296,10 @@ module.exports = function makePp(kit) {
               ? 'Your property (ID: ' + d.ppcId + ') is now live on Pondy Property. 🎉'
               : 'Our team will start sending you matching properties (Request ID: ' + d.baId + ').') + ' — Pondy Property',
               seller ? [BTN.photos, BTN.fixSeller] : [BTN.matched, BTN.fixBuyer], key);
+            if (kit.hooks && kit.hooks.paid) await kit.hooks.paid(phone, 'pp', d.kind + ' plan ' + d.planName + ' ' + d.money);   // the AI agent: lead won
           } else {
             await reply(bot, s, phone, '❌ Your payment for ' + d.planName + ' (' + d.money + ') did not go through.\n\nNo money was taken. Tap *Pay now* to try again. — Pondy Property', [BTN.payNow], key);
+            if (kit.hooks && kit.hooks.payFailed) await kit.hooks.payFailed(phone, 'pp', d.kind + ' plan ' + d.planName + ' ' + d.money);
           }
         } else if (e.type === 'photos_done') {
           const head = d.count > 0

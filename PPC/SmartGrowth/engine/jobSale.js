@@ -352,9 +352,11 @@ module.exports = function makeJob(kit) {
             await reply(bot, s, phone, '✅ Payment received — ' + d.planName + ' (' + d.money + ').\n\n🪙 ' + num(d.points) +
               ' points added — balance ' + num(d.balance) + ' points.' + SIGN,
             d.kind === 'employer' ? [BTN.post] : d.kind === 'seeker' ? [BTN.matchedJobs] : [BTN.post, BTN.matchedJobs], key);
+            if (kit.hooks && kit.hooks.paid) await kit.hooks.paid(phone, 'job', 'points ' + d.planName + ' ' + d.money);   // the AI agent: lead won
           } else {
             await reply(bot, s, phone, '❌ Your payment for ' + d.planName + ' (' + d.money + ') did not go through.\n\nNo money was taken. Tap *Buy points* to try again.' + SIGN,
               [BTN.points], key);
+            if (kit.hooks && kit.hooks.payFailed) await kit.hooks.payFailed(phone, 'job', 'points ' + d.planName + ' ' + d.money);
           }
         } else if (e.type === 'job_posted') {
           await reply(bot, s, phone, '✅ Your job *' + (d.title || 'job') + '* (ID ' + d.jobId + ') is now live on Pondy Job 🎉 — balance ' + num(d.balance) + ' points.' + SIGN,
