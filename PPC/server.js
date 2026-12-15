@@ -17,6 +17,9 @@ const __dirname = path.dirname(__filename);
 import baseUtil from './utils/baseFilter.js';
 // Per-request city-base scope (AsyncLocalStorage). CommonJS — default import.
 import baseScope from './utils/baseScope.js';
+import adminGate from './utils/adminGate.js'; // admin-only routes need an admin token (RP_ADMIN_GATE, 15 Dec 2026)
+import UserCallRouter from './UserCall/UserCallRouter.js'; // /user-call/*, /get-all-user-call (15 Dec 2026)
+import NotificationCountRouter from './NotificationCount/NotificationCountRouter.js'; // /notification-user-count (15 Dec 2026)
 // Firebase Admin SDK (CommonJS) — verifies Firebase Phone Auth ID tokens for
 // the Firebase OTP login path. Default-imported because the module is CommonJS.
 import firebaseAdmin from './config/firebaseAdmin.js';
@@ -194,6 +197,8 @@ app.use((req, res, next) => {
   baseScope.runWithBase(req.query && req.query.base, next);
 });
 
+// Admin-only data routes need an admin token (RP_ADMIN_GATE=off|log|enforce, default log). 15 Dec 2026
+app.use('/PPC', adminGate);
 app.use('/ExclusivePhotos', express.static(path.join(__dirname, 'ExclusivePhotos')));
 // Serve property photos and videos uploaded via multer.
 // In production this is typically fronted by nginx; this line keeps local dev
@@ -884,6 +889,8 @@ app.use('/PPC', DataAddedRouter); // Data Added report: /data-added/summary, /da
 app.use('/PPC', dataAddedMail.router); // Data Added e-mail: /data-added-mail/status, /send-now
 app.use('/PPC', adminReportMail.router); // Admin report PDF e-mail: /admin-report-mail/status, /send-now
 app.use('/PPC', adminExcelMail.router); // Admin detail Excel e-mail: /admin-excel-mail/status, /send-now
+app.use('/PPC', UserCallRouter); // My Called List + admin User Call List (reads ContactLog; flags in rp_user_call_flags)
+app.use('/PPC', NotificationCountRouter); // badge count: /notification-user-count
 app.use('/PPC/', whiteTownRoutes);
 app.use('/PPC', SingleSendRoutes);
 app.use("/PPC", PMRouter); // PM WhatsApp: /send-text, /pm-history, /pm-stats

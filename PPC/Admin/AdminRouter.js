@@ -650,7 +650,7 @@ router.post('/adminlogin-rent', async (req, res) => {
 // ✅ GET: Get all admins (excluding passwords)
 router.get('/get-all-admins', async (req, res) => {
   try {
-    const admins = await AdminLogin.find({}, '-password'); // exclude password
+    const admins = await AdminLogin.find({}, '-password -plainPassword -otp -otpExpiry'); // never send passwords/OTP (15 Dec 2026)
     res.status(200).json({ data: admins });
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });

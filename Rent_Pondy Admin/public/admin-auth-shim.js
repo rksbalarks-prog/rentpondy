@@ -20,8 +20,20 @@
 (function () {
   var BACKEND = '/PPC/PPC';            // our API lives under this path
   var LOGIN = /\/(adminlogin-rent|verify-otp-login-admin-rent|admin-firebase-login-rent)(\?|$)/;
-  var isBackend = function (u) { return typeof u === 'string' && u.indexOf(BACKEND) > -1; };
+  // Only OUR backend gets the token: same host as this page, rentpondy.com (any
+  // subdomain) or a local dev server. The admin also calls other sites' APIs
+  // that live under /PPC/PPC too (e.g. ppcpondy.com/PPC/PPC/get-image-clicks-bride);
+  // they must not receive this token, and their 401s must not log us out.
+  var OUR_HOST = /(^|\.)rentpondy\.com$|^localhost$|^127\.0\.0\.1$/i;
+  var isBackend = function (u) {
+    if (typeof u !== 'string' || u.indexOf(BACKEND) < 0) return false;
+    try {
+      var h = new URL(u, location.href).hostname;
+      return h === location.hostname || OUR_HOST.test(h);
+    } catch (e) { return false; }
+  };
   var token = function () { try { return localStorage.getItem('adminToken') || ''; } catch (e) { return ''; } };
+  var signedIn = function () { try { return localStorage.getItem('isAuthenticated') === 'true'; } catch (e) { return false; } };
   var loggedOut = function () {
     try {
       localStorage.removeItem('adminToken');
@@ -35,7 +47,10 @@
     try {
       var j = text ? JSON.parse(text) : {};
       if (LOGIN.test(url) && j && j.token) { localStorage.setItem('adminToken', j.token); }
-      if (status === 401 && sentToken && j && j.code === 'TOKEN_INVALID') { loggedOut(); }
+      // Also when NO token was sent but the panel thinks it is signed in: a
+      // session from before tokens existed. Log it out once so the admin signs
+      // in again and gets a token, instead of seeing empty admin screens.
+      if (status === 401 && (sentToken || signedIn()) && j && j.code === 'TOKEN_INVALID') { loggedOut(); }
     } catch (e) {}
   }
 

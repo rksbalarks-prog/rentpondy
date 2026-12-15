@@ -1897,6 +1897,26 @@ router.get('/fetch-status-with-payment-rent', async (req, res) => {
 });
 
 
+// Owner check for POST /delete-property-rent (15 Dec 2026). Phone numbers are
+// stored in several shapes (+91…, 91…, bare, spaces), so compare digits, and
+// the last 10 digits when both sides have at least 10 (the same "ends with"
+// rule /fetch-status-with-payment-rent uses to list My Properties).
+const deletePropertyRentSamePhone = (a, b) => {
+  const da = String(a == null ? '' : a).replace(/\D/g, '');
+  const db = String(b == null ? '' : b).replace(/\D/g, '');
+  if (!da || !db) return false;
+  if (da.length >= 10 && db.length >= 10) return da.slice(-10) === db.slice(-10);
+  return da === db;
+};
+// Admin token check, loaded defensively: if utils/adminAuth.js were ever
+// missing, this route must keep working (owner check only), not crash the router.
+let deletePropertyRentVerifyAdmin = () => null;
+try {
+  deletePropertyRentVerifyAdmin = require('./utils/adminAuth').verifyAdminTokenString || deletePropertyRentVerifyAdmin;
+} catch (e) {
+  console.warn('[delete-property-rent] utils/adminAuth not loadable; admin bypass disabled:', e.message);
+}
+
 router.post('/delete-property-rent', async (req, res) => {
   const { rentId, phoneNumber } = req.body;
 
@@ -1910,6 +1930,17 @@ router.post('/delete-property-rent', async (req, res) => {
 
     if (!property) {
       return res.status(404).json({ message: 'Property not found.' });
+    }
+
+    // Owner check. A valid admin token (Authorization: Bearer) may remove any
+    // property; otherwise the phone sent (website My Properties always sends
+    // the signed-in number) must be the property's owner number.
+    const authHeader = String(req.headers.authorization || '');
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const adminCaller = bearer ? deletePropertyRentVerifyAdmin(bearer) : null;
+    if (!adminCaller && !deletePropertyRentSamePhone(phoneNumber, property.phoneNumber)) {
+      console.warn('[delete-property-rent] refused: caller phone is not the owner of rentId', rentId);
+      return res.status(403).json({ message: 'You can only remove your own property.' });
     }
 
     // Remove user's interest request if exists
@@ -4992,9 +5023,55 @@ router.get("/address-requests-rent/owner/:phoneNumber", async (req, res) => {
 });
 
 
+// ── Address-request targeting (15 Dec 2026) ─────────────────────────────────
+// The rentId-only routes below used findOne({ rentId }), i.e. they acted on
+// whichever requester's record came first. A caller can now name the exact
+// record: body or query `requestId` / `_id` / `id` (the request's Mongo id),
+// or `requesterPhoneNumber` / `phoneNumber` (the requester). A 24-hex :rentId
+// (a request _id; rentId is numeric, so this used to fail with a cast error)
+// is also taken as the record id. With nothing supplied the old
+// findOne({ rentId }) behaviour is kept.
+const ADDRESS_REQ_RENT_OBJECT_ID = /^[a-f0-9]{24}$/i;
+const pickAddressReqRentField = (req, keys) => {
+  const sources = [req.body || {}, req.query || {}];
+  for (const src of sources) {
+    for (const k of keys) {
+      const v = src[k];
+      if (v !== undefined && v !== null && typeof v !== 'object' && String(v).trim() !== '') {
+        return String(v).trim();
+      }
+    }
+  }
+  return null;
+};
+const addressReqRentPhoneVariants = (phone) => {
+  const raw = String(phone).trim();
+  const digits = raw.replace(/\D/g, '');
+  const variants = new Set([raw]);
+  if (digits) {
+    const last10 = digits.slice(-10);
+    [digits, last10, '+91' + last10, '91' + last10].forEach((v) => variants.add(v));
+  }
+  return Array.from(variants);
+};
+// legacyFilter = exactly what the route queried before this change.
+const addressRequestRentFilter = (req, legacyFilter) => {
+  const param = String(req.params.rentId || '').trim();
+  if (ADDRESS_REQ_RENT_OBJECT_ID.test(param)) return { _id: param };
+
+  const id = pickAddressReqRentField(req, ['requestId', '_id', 'id']);
+  if (id && ADDRESS_REQ_RENT_OBJECT_ID.test(id)) return { ...legacyFilter, _id: id };
+
+  const phone = pickAddressReqRentField(req, ['requesterPhoneNumber', 'phoneNumber']);
+  if (phone) {
+    return { ...legacyFilter, requesterPhoneNumber: { $in: addressReqRentPhoneVariants(phone) } };
+  }
+  return legacyFilter; // nothing supplied: old behaviour
+};
+
 router.put("/address-requests-rent/delete/:rentId", async (req, res) => {
   try {
-    const request = await AddressRequest.findOne({ rentId: req.params.rentId });
+    const request = await AddressRequest.findOne(addressRequestRentFilter(req, { rentId: req.params.rentId }));
 
     if (!request) {
       return res.status(404).json({ message: "Address request not found." });
@@ -5013,7 +5090,7 @@ router.put("/address-requests-rent/delete/:rentId", async (req, res) => {
 
 router.put("/address-requests-rent/undo/:rentId", async (req, res) => {
   try {
-    const request = await AddressRequest.findOne({ rentId: req.params.rentId });
+    const request = await AddressRequest.findOne(addressRequestRentFilter(req, { rentId: req.params.rentId }));
 
     if (!request) {
       return res.status(404).json({ message: "Address request not found." });

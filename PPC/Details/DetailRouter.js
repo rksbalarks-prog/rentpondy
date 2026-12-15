@@ -7,6 +7,51 @@ const UserViews =require('../ViewsModel')
 const PhotoRequest = require('../Photo/PhotoRequestModel')
 
 const ContactLog = require('../ContactLog'); // import this
+const mongoose = require('mongoose');
+
+// ── Data-safety helpers (15 Dec 2026) ───────────────────────────────────────
+// Phone numbers are stored as +91…, 91…, bare 10 digits, sometimes with spaces.
+const rpPhoneVariants = (phone) => {
+  const raw = String(phone).trim();
+  const digits = raw.replace(/\D/g, '');
+  const variants = new Set([raw]);
+  if (digits) {
+    const last10 = digits.slice(-10);
+    [digits, last10, '+91' + last10, '91' + last10].forEach((v) => variants.add(v));
+  }
+  return Array.from(variants);
+};
+const rpPhone10 = (phone) => String(phone == null ? '' : phone).replace(/\D/g, '').slice(-10);
+
+// "Removed from MY list" markers for /delete-detail-property. That route used
+// to set the PROPERTY's status to "delete" (and /undo-delete-detail set it to
+// "incomplete"), so one tenant removing a card from their own Contacted /
+// Shortlisted / Viewed list took the listing down for everyone. Now the
+// removal is remembered per person here, and the two list routes that show a
+// "Removed" tab from `status` (get-contact-owner-rent, get-favorite-owner-rent)
+// report status "delete" to that person only, so their tab looks the same.
+const RpDetailRemoved = mongoose.models.RpDetailRemoved || mongoose.model(
+  'RpDetailRemoved',
+  new mongoose.Schema({
+    phone: { type: String, index: true }, // last 10 digits of the remover
+    rentId: { type: Number },
+    removedAt: { type: Date, default: Date.now },
+  }),
+  'rp_detail_removed'
+);
+// rentId (Number) -> true for the rentIds this person removed from their lists.
+const rpRemovedRentIds = async (phone) => {
+  const set = new Set();
+  const p10 = rpPhone10(phone);
+  if (!p10) return set;
+  try {
+    const rows = await RpDetailRemoved.find({ phone: p10 }, { rentId: 1 }).lean();
+    rows.forEach((r) => { if (r.rentId != null) set.add(Number(r.rentId)); });
+  } catch (e) {
+    console.error('[detail-removed] read failed:', e.message);
+  }
+  return set;
+};
 
 
 // router.post('/contact-send-rent-property', async (req, res) => {
@@ -385,7 +430,20 @@ router.delete('/delete-notification-by-time', async (req, res) => {
       return res.status(400).json({ message: "createdAt timestamp is required." });
     }
 
-    const deletedNotification = await NotificationUser.findOneAndDelete({ createdAt: new Date(createdAt) });
+    // Scope to the caller's own notifications when a phone is sent (body or
+    // query: phoneNumber / recipientPhoneNumber). Callers that send no phone
+    // (website Notification.jsx and the app today) keep the old behaviour:
+    // first notification with that timestamp, whoever it belongs to.
+    const filter = { createdAt: new Date(createdAt) };
+    const body = req.body || {};
+    const query = req.query || {};
+    const rawPhone = [body.phoneNumber, body.recipientPhoneNumber, query.phoneNumber, query.recipientPhoneNumber]
+      .find((v) => v !== undefined && v !== null && typeof v !== 'object' && String(v).trim() !== '');
+    if (rawPhone !== undefined) {
+      filter.recipientPhoneNumber = { $in: rpPhoneVariants(rawPhone) };
+    }
+
+    const deletedNotification = await NotificationUser.findOneAndDelete(filter);
 
     if (!deletedNotification) {
       return res.status(404).json({ message: "Notification not found with the given timestamp." });
@@ -1483,6 +1541,12 @@ router.post('/delete-detail-property', async (req, res) => {
   const { rentId, phoneNumber } = req.body;
 
   try {
+    // No rentId -> nothing to act on (same 404 the lookup below already gave;
+    // made explicit so a missing id can never match some other property).
+    if (rentId === undefined || rentId === null || String(rentId).trim() === '') {
+      return res.status(404).json({ message: 'Property not found.' });
+    }
+
     // Find the property by its rentId
     const property = await AddModel.findOne({ rentId });
 
@@ -1497,11 +1561,24 @@ router.post('/delete-detail-property', async (req, res) => {
 
     if (userInterestIndex !== -1) {
       property.interestRequests.splice(userInterestIndex, 1);
+      await property.save();
     }
 
-    // Mark property as deleted
-    property.status = 'delete';
-    await property.save();
+    // NOTE (15 Dec 2026): the property's own status is no longer touched (this
+    // used to set status = 'delete', taking the listing down for everyone).
+    // The removal is remembered for this person only.
+    const p10 = rpPhone10(phoneNumber);
+    if (p10 && Number.isFinite(Number(property.rentId))) {
+      try {
+        await RpDetailRemoved.updateOne(
+          { phone: p10, rentId: Number(property.rentId) },
+          { $set: { removedAt: new Date() } },
+          { upsert: true }
+        );
+      } catch (e) {
+        console.error('[delete-detail-property] marker write failed:', e.message);
+      }
+    }
 
     res.status(200).json({ message: 'Property removed successfully.', property });
   } catch (error) {
@@ -1513,6 +1590,11 @@ router.post('/undo-delete-detail', async (req, res) => {
   const { rentId, phoneNumber } = req.body;
 
   try {
+    // No rentId -> nothing to act on (see /delete-detail-property).
+    if (rentId === undefined || rentId === null || String(rentId).trim() === '') {
+      return res.status(404).json({ message: 'Property not found.' });
+    }
+
     // Find the property by its rentId
     const property = await AddModel.findOne({ rentId });
 
@@ -1520,15 +1602,25 @@ router.post('/undo-delete-detail', async (req, res) => {
       return res.status(404).json({ message: 'Property not found.' });
     }
 
-    // Restore previous status
-    property.status = 'incomplete'; // Or 'complete' if applicable
+    // NOTE (15 Dec 2026): the property's own status is no longer touched (this
+    // used to force status = 'incomplete', which hid a live listing).
 
-    // Re-add interest if it doesn't exist
-    if (!property.interestRequests.some(request => request.phoneNumber === phoneNumber)) {
+    // Re-add interest if it doesn't exist (only when we know who is asking;
+    // without a phone this used to push an empty interest entry).
+    const hasPhone = phoneNumber !== undefined && phoneNumber !== null && String(phoneNumber).trim() !== '';
+    if (hasPhone && !property.interestRequests.some(request => request.phoneNumber === phoneNumber)) {
       property.interestRequests.push({ phoneNumber, date: new Date() });
+      await property.save();
     }
 
-    await property.save();
+    const p10 = rpPhone10(phoneNumber);
+    if (p10) {
+      try {
+        await RpDetailRemoved.deleteMany({ phone: p10, rentId: Number(property.rentId) });
+      } catch (e) {
+        console.error('[undo-delete-detail] marker clear failed:', e.message);
+      }
+    }
 
     res.status(200).json({ message: 'Property status reverted successfully!', property });
   } catch (error) {
@@ -1557,10 +1649,9 @@ router.put("/interest/delete/:rentId/:phoneNumber", async (req, res) => {
 
     property.interestRequests.splice(interestIndex, 1);
 
-    if (property.interestRequests.length === 0) {
-      property.previousStatus = property.status;
-      property.status = "delete";
-    }
+    // NOTE (15 Dec 2026): only the interest entry is removed; the property's
+    // status / previousStatus are left as they are (this used to set
+    // status = "delete" when the last interest was removed).
 
     await property.save();
 
@@ -1595,12 +1686,9 @@ router.put("/interest/undo/:rentId/:phoneNumber", async (req, res) => {
       property.interestRequests.push({ phoneNumber, date: new Date() });
     }
 
-    if (property.previousStatus) {
-      property.status = property.previousStatus;
-      property.previousStatus = null;
-    } else {
-      property.status = "incomplete";
-    }
+    // NOTE (15 Dec 2026): the property's status is not touched (this used to
+    // restore previousStatus or force "incomplete", which could hide a live
+    // listing or re-open one removed by the owner / admin).
 
     await property.save();
 
@@ -1709,6 +1797,8 @@ router.get('/get-favorite-owner-rent', async (req, res) => {
         return res.status(404).json({ message: "No favorite properties found for this phone number." });
       }
   
+      const removedByMe = await rpRemovedRentIds(phoneNumber);
+
       // Filter favoriteRequests to include only matching phone numbers
       const favoriteRequestsData = properties.map((property) => {
         const matchingFavorites = property.favoriteRequests.filter(fav =>
@@ -1732,7 +1822,8 @@ router.get('/get-favorite-owner-rent', async (req, res) => {
           createdAt: property.createdAt,
           updatedAt: property.updatedAt,
           rentalAmount: property.rentalAmount,
-          status: property.status,
+          // "delete" for cards this person removed from their own list (see RpDetailRemoved)
+          status: removedByMe.has(Number(property.rentId)) ? 'delete' : property.status,
           photos: property.photos || [],
         };
       });
@@ -2008,6 +2099,8 @@ router.get('/get-contact-owner-rent', async (req, res) => {
       });
     }
 
+    const removedByMe = await rpRemovedRentIds(phoneNumber);
+
     const contactRequestsData = propertiesWithContactRequests.map(property => ({
       rentId: property.rentId, // ✅ replaced ppcId
       postedUserPhoneNumber: property.phoneNumber,
@@ -2028,7 +2121,8 @@ router.get('/get-contact-owner-rent', async (req, res) => {
       rentalAmount: property.rentalAmount, // ✅ replaced price
       bestTimeToCall: property.bestTimeToCall,
       email: property.email,
-      status: property.status,
+      // "delete" for cards this person removed from their own list (see RpDetailRemoved)
+      status: removedByMe.has(Number(property.rentId)) ? 'delete' : property.status,
       photos: property.photos || [],
     }));
 
