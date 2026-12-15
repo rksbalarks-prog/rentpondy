@@ -745,16 +745,17 @@ module.exports = function makeAi(kit) {
     await SgAiFollowup.create({ phone: U.key91(phone), brand, dueAt: new Date(at), note: CHAIN[step], status: 'due' });
   }
   const CHAIN_STATUS = {
-    3: 'New options matching what you are looking for are ready. Reply to this message to see them.',
-    4: 'We have not heard from you for a few days. New options are ready. Reply to this message to continue.',
-    5: 'It has been a week. New options are waiting for you. Reply to this message to see them.',
+    3: 'New listings matching your request are available.',
+    4: 'Your request is still open. New matching listings are available.',
+    5: 'Your request is still open. Matching listings were updated this week.',
   };
 
   // ── templates (outside the 24-hour window) ──────────────────────────────
   async function templatesToday() {
     return SgAiChat.countDocuments({ role: 'assistant', content: /^\[template/, createdAt: { $gte: U.istDayStart() } });
   }
-  /** The approved UTILITY template of the business: {{1}} account, {{2}} status line, {{3}} date. */
+  /** The approved UTILITY template of the business ({rp|pp|pj}_ai_update: {{1}} account, {{2}} status, {{3}} date, button View details).
+   *  {{2}} must stay a plain FACT - no offer, no "reply to see" - or Meta re-files the template as MARKETING (15 Dec 2026). */
   async function statusTemplate(bot, s, phone, brand, account, status, key) {
     const cfg = await settings();
     const tid = String(brandCfg(cfg, brand).statusTemplateId || '').trim();
@@ -779,33 +780,33 @@ module.exports = function makeAi(kit) {
     if (last && +last.createdAt > Date.now() - WA_TEMPLATE_DAYS * DAY) return false;
     if ((await templatesToday()) >= (Number(cfg.templatesPerDay) || 0)) return false;
     const f = await factsFor(card.phone, card.brand);
-    let account = NAMES[card.brand], status = 'New options are ready for you. Reply to this message to see them.';
+    let account = NAMES[card.brand], status = 'Your account details were updated.';
     if (card.brand === 'rent') {
       if (f.owner_listing && f.owner_listing.id) {
         account = 'Property ID ' + f.owner_listing.id;
-        status = f.owner_listing.live ? (f.owner_listing.photos ? 'Your property is live. Reply to this message if you need any help.' : 'Your property has no photos yet. Reply to this message to add them.')
-          : f.owner_listing.missing_details.length ? 'Your property listing is missing a few details. Reply to this message to finish it.'
-            : 'Your property listing is ready but not live yet. Reply to this message to make it live.';
+        status = f.owner_listing.live ? (f.owner_listing.photos ? 'Your property listing is live.' : 'Your property listing is live without photos.')
+          : f.owner_listing.missing_details.length ? 'Your property listing is missing some details.'
+            : 'Your property listing is complete but not live yet.';
       } else if (f.tenant_request && f.tenant_request.id) {
         account = 'Request ID ' + f.tenant_request.id;
-        status = 'New homes matching your rental request are ready. Reply to this message to see them.';
+        status = 'New homes matching your rental request are available.';
       }
     } else if (card.brand === 'pp') {
       if (f.seller_listing && f.seller_listing.id) {
         account = 'Property ID ' + f.seller_listing.id;
-        status = f.seller_listing.live ? 'Your property is live. Reply to this message if you need any help.'
-          : 'Your property listing is not live yet. Reply to this message to make it live.';
+        status = f.seller_listing.live ? 'Your property listing is live.'
+          : 'Your property listing is not live yet.';
       } else if (f.buyer_request && f.buyer_request.id) {
         account = 'Request ID ' + f.buyer_request.id;
-        status = 'New properties matching your request are ready. Reply to this message to see them.';
+        status = 'New properties matching your request are available.';
       }
     } else if (card.brand === 'job') {
       if (f.employer_job && f.employer_job.id) {
         account = 'Job ID ' + f.employer_job.id;
-        status = f.employer_job.live ? 'Your job is live. Reply to this message to see matching candidates.' : 'Your job is saved as a draft. Reply to this message to post it.';
+        status = f.employer_job.live ? 'Your job post is live.' : 'Your job post is saved as a draft.';
       } else if (f.seeker_profile && f.seeker_profile.id) {
         account = 'Profile ID ' + f.seeker_profile.id;
-        status = 'New jobs matching your profile are ready. Reply to this message to see them.';
+        status = 'New jobs matching your profile are available.';
       }
     }
     return statusTemplate(bot, s, card.phone, card.brand, account, status, 'ai:tpl:' + card.phone + ':' + U.istToday());
