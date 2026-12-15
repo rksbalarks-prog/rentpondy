@@ -18,6 +18,7 @@ import baseUtil from './utils/baseFilter.js';
 // Per-request city-base scope (AsyncLocalStorage). CommonJS — default import.
 import baseScope from './utils/baseScope.js';
 import adminGate from './utils/adminGate.js'; // admin-only routes need an admin token (RP_ADMIN_GATE, 15 Dec 2026)
+import adminHub from './AdminHub/index.js'; // Admins switch: one login across the PM / RP / PP / PJ admins (15 Dec 2026)
 import UserCallRouter from './UserCall/UserCallRouter.js'; // /user-call/*, /get-all-user-call (15 Dec 2026)
 import NotificationCountRouter from './NotificationCount/NotificationCountRouter.js'; // /notification-user-count (15 Dec 2026)
 // Firebase Admin SDK (CommonJS) — verifies Firebase Phone Auth ID tokens for
@@ -201,6 +202,7 @@ app.use((req, res, next) => {
 
 // Admin-only data routes need an admin token (RP_ADMIN_GATE=off|log|enforce, default log). 15 Dec 2026
 app.use('/PPC', adminGate);
+app.use('/PPC', adminHub({ app: 'rp' })); // Admins switch: /admin-hub/go|sso|accounts + the switch-made account guard (15 Dec 2026)
 app.use('/ExclusivePhotos', express.static(path.join(__dirname, 'ExclusivePhotos')));
 // Serve property photos and videos uploaded via multer.
 // In production this is typically fronted by nginx; this line keeps local dev
