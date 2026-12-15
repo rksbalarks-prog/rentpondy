@@ -197,15 +197,30 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage,
   limits: {
-    fileSize: 100 * 1024 * 1024, // 100MB per file
+    fileSize: 3000 * 1024 * 1024, // 3 GB per file = nginx client_max_body_size (owner, 15 Dec 2026)
   },
+  // Phones (the Flutter app, some browsers) often send a real video/photo as
+  // application/octet-stream or with no type at all, and the old rule
+  // (image|video MIME AND a short extension list) refused them with
+  // "Only image/video files allowed!" (owner, 15 Dec 2026). Now: a photos part
+  // passes on an image MIME or an image extension, a video part on a video MIME
+  // or a video extension, never an image as video or a video as photo.
   fileFilter: (req, file, cb) => {
-    const allowedExtensions = /\.(jpe?g|png|gif|webp|mp4|webm|avi|mov|mkv|m4v|ogg)$/i;
-    const isImageMime = (file.mimetype || '').startsWith('image/');
-    const isVideoMime = (file.mimetype || '').startsWith('video/');
-    const extOk = allowedExtensions.test(file.originalname || '');
-    if ((isImageMime || isVideoMime) && extOk) cb(null, true);
-    else cb(new Error('Only image/video files allowed!'), false);
+    const mime = (file.mimetype || '').toLowerCase();
+    const name = file.originalname || '';
+    const IMAGE_EXT = /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i;
+    const VIDEO_EXT = /\.(mp4|webm|ogg|ogv|mov|avi|mkv|m4v|3gp|3gpp|wmv|flv|mpeg|mpg|ts|mts)$/i;
+    const generic = !mime || mime === 'application/octet-stream';
+    let ok;
+    if (file.fieldname === 'video') {
+      ok = mime.startsWith('video/') || ((generic || !mime.startsWith('image/')) && VIDEO_EXT.test(name));
+    } else {
+      ok = (mime.startsWith('image/') && !mime.includes('svg')) || (generic && IMAGE_EXT.test(name));
+    }
+    if (ok) cb(null, true);
+    else cb(new Error(file.fieldname === 'video'
+      ? 'This file is not a video. Please choose a video file.'
+      : 'This file is not a photo. Please choose a photo.'), false);
   },
 }).fields([
   { name: 'video', maxCount: 5 },
@@ -7639,18 +7654,27 @@ router.get('/get-property-video/:rentId', async (req, res) => {
   try {
     const { rentId } = req.params;
 
+    // `video` is stored as an ARRAY of paths (AddModel); the old code called
+    // .replace on it and every call failed with a 500 (15 Dec 2026).
     const videoDoc = await AddModel.findOne(
-      { rentId, video: { $exists: true, $ne: "" } },
+      { rentId: Number(rentId), 'video.0': { $exists: true } },
       { video: 1, rentId: 1, _id: 0 }
-    );
+    ).lean();
 
-    if (!videoDoc) {
+    const list = videoDoc
+      ? (Array.isArray(videoDoc.video) ? videoDoc.video : [videoDoc.video])
+          .filter((v) => typeof v === 'string' && v.trim())
+          .map((v) => v.replace(/\\/g, '/'))
+      : [];
+
+    if (!list.length) {
       return res.status(404).json({ message: 'No video found for this RENT ID' });
     }
 
     const normalized = {
       rentId: videoDoc.rentId,
-      video: videoDoc.video.replace(/\\/g, '/'),
+      video: list[0],
+      videos: list,
     };
 
     res.status(200).json({
@@ -7714,9 +7738,10 @@ router.get('/get-property-videos', async (req, res) => {
         rentId: 1,
         propertyMode: 1,
         propertyType: 1,
+        status: 1,
         _id: 0
       }
-    );
+    ).sort({ updatedAt: -1 }); // newest first; status lets the app hide deleted/expired ones (15 Dec 2026)
 
     // Normalize video paths and handle both string or array format
     const normalized = videos.flatMap(v => {
@@ -7725,7 +7750,8 @@ router.get('/get-property-videos', async (req, res) => {
           rentId: v.rentId,
           video: v.video.replace(/\\/g, '/'),
           propertyMode: v.propertyMode,
-          propertyType: v.propertyType
+          propertyType: v.propertyType,
+          status: v.status
         }];
       } else if (Array.isArray(v.video)) {
         return v.video
@@ -7734,7 +7760,8 @@ router.get('/get-property-videos', async (req, res) => {
             rentId: v.rentId,
             video: vid.replace(/\\/g, '/'),
             propertyMode: v.propertyMode,
-            propertyType: v.propertyType
+            propertyType: v.propertyType,
+            status: v.status
           }));
       }
       return [];

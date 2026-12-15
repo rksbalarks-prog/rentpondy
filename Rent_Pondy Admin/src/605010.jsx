@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { isVideoFile } from './utils/propertyVideoUpload';
 import { useSelector } from 'react-redux';
 import moment from 'moment';
 import * as XLSX from 'xlsx';
@@ -783,7 +784,7 @@ const AdminDashboard = () => {
     // Handle video selection
     const handleVideoChange = async (e) => {
         const files = e.target.files ? Array.from(e.target.files) : Array.from(e.dataTransfer.files);
-        const validFiles = files.filter((file) => file.type.startsWith('video/'));
+        const validFiles = files.filter((file) => isVideoFile(file)); // any video, also phones that send no type (15 Dec 2026)
         
         // Limit to 5 videos total
         const totalVideos = videos.length + validFiles.length;

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { isVideoFile } from './utils/propertyVideoUpload';
 import './605010.css';
 import ValidationPopup from './ValidationPopup';
 import { generateStayPDF, generateBlankStayFormPDF } from './stayPdf';
@@ -258,7 +259,7 @@ const AddStayPublic = () => {
 
     const handleVideoChange = async (e) => {
         const files = e.target.files ? Array.from(e.target.files) : Array.from(e.dataTransfer.files);
-        const validFiles = files.filter((file) => file.type.startsWith('video/'));
+        const validFiles = files.filter((file) => isVideoFile(file)); // any video, also phones that send no type (15 Dec 2026)
         if (videos.length + validFiles.length > 5) {
             alert('Maximum 5 videos allowed!');
             return;

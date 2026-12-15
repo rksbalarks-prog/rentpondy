@@ -56,14 +56,29 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 100 * 1024 * 1024 }, // 100MB per file
+  limits: { fileSize: 3000 * 1024 * 1024 }, // 3 GB per file = nginx client_max_body_size (owner: no small video limit, 15 Dec 2026)
+  // Phones (the Flutter app, some browsers) often send a real video/photo as
+  // application/octet-stream or with no type at all, and the old rule
+  // (image|video MIME AND a short extension list) refused them with
+  // "Only image/video files allowed!" (owner, 15 Dec 2026). Now: a photos part
+  // passes on an image MIME or an image extension, a video part on a video MIME
+  // or a video extension, never an image as video or a video as photo.
   fileFilter: (req, file, cb) => {
-    const allowedExtensions = /\.(jpe?g|png|gif|webp|mp4|webm|avi|mov|mkv|m4v|ogg)$/i;
-    const isImageMime = (file.mimetype || '').startsWith('image/');
-    const isVideoMime = (file.mimetype || '').startsWith('video/');
-    const extOk = allowedExtensions.test(file.originalname || '');
-    if ((isImageMime || isVideoMime) && extOk) cb(null, true);
-    else cb(new Error('Only image/video files allowed!'), false);
+    const mime = (file.mimetype || '').toLowerCase();
+    const name = file.originalname || '';
+    const IMAGE_EXT = /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i;
+    const VIDEO_EXT = /\.(mp4|webm|ogg|ogv|mov|avi|mkv|m4v|3gp|3gpp|wmv|flv|mpeg|mpg|ts|mts)$/i;
+    const generic = !mime || mime === 'application/octet-stream';
+    let ok;
+    if (file.fieldname === 'video') {
+      ok = mime.startsWith('video/') || ((generic || !mime.startsWith('image/')) && VIDEO_EXT.test(name));
+    } else {
+      ok = (mime.startsWith('image/') && !mime.includes('svg')) || (generic && IMAGE_EXT.test(name));
+    }
+    if (ok) cb(null, true);
+    else cb(new Error(file.fieldname === 'video'
+      ? 'This file is not a video. Please choose a video file.'
+      : 'This file is not a photo. Please choose a photo.'), false);
   },
 }).fields([
   { name: 'video', maxCount: 5 },

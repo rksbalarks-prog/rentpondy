@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../config/api_config.dart';
 import '../models/app_notification.dart';
@@ -1069,11 +1070,16 @@ class ApiService {
     fields.forEach((k, v) {
       if (v != null) request.fields[k] = '$v';
     });
+    // Send each file with its real type. Without one, `http` sends
+    // application/octet-stream and the server refused real videos/photos
+    // with "Only image/video files allowed!" (15 Dec 2026).
     for (final path in photoPaths) {
-      request.files.add(await http.MultipartFile.fromPath('photos', path));
+      request.files.add(await http.MultipartFile.fromPath('photos', path,
+          contentType: _mediaTypeFor(path, video: false)));
     }
     for (final path in videoPaths) {
-      request.files.add(await http.MultipartFile.fromPath('video', path));
+      request.files.add(await http.MultipartFile.fromPath('video', path,
+          contentType: _mediaTypeFor(path, video: true)));
     }
 
     final streamed = await _client.send(request);
@@ -1082,6 +1088,44 @@ class ApiService {
       throw ApiException(
           _errorMessage(res.body, 'Error saving property data.'));
     }
+  }
+
+  /// Content type from the file extension (photos default to JPEG, videos to
+  /// MP4 when the picker gave a path with no known extension).
+  static MediaType _mediaTypeFor(String path, {required bool video}) {
+    final dot = path.lastIndexOf('.');
+    final ext = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
+    const videoTypes = {
+      'mp4': 'video/mp4',
+      'm4v': 'video/x-m4v',
+      'mov': 'video/quicktime',
+      'webm': 'video/webm',
+      '3gp': 'video/3gpp',
+      '3gpp': 'video/3gpp',
+      'mkv': 'video/x-matroska',
+      'avi': 'video/x-msvideo',
+      'mpeg': 'video/mpeg',
+      'mpg': 'video/mpeg',
+      'ts': 'video/mp2t',
+      'wmv': 'video/x-ms-wmv',
+      'flv': 'video/x-flv',
+      'ogv': 'video/ogg',
+      'ogg': 'video/ogg',
+    };
+    const imageTypes = {
+      'jpg': 'image/jpeg',
+      'jpeg': 'image/jpeg',
+      'png': 'image/png',
+      'webp': 'image/webp',
+      'gif': 'image/gif',
+      'heic': 'image/heic',
+      'heif': 'image/heif',
+      'bmp': 'image/bmp',
+    };
+    final t = video
+        ? (videoTypes[ext] ?? 'video/mp4')
+        : (imageTypes[ext] ?? 'image/jpeg');
+    return MediaType.parse(t);
   }
 
   /// GET /get-location-applied-properties -> properties that have map

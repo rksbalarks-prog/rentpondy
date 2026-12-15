@@ -243,6 +243,8 @@ const Map<String, Map<String, String>> kStrings = {
 
   // ── Property detail ────────────────────────────────────────────────────
   'detail.title': {'en': 'Property Details', 'ta': 'சொத்து விவரங்கள்'},
+  'detail.video': {'en': 'Property Video', 'ta': 'சொத்து காணொளி'},
+  'detail.tapToPlay': {'en': 'Tap to play', 'ta': 'இயக்க தொடவும்'},
   'detail.favourite': {'en': 'Favourite', 'ta': 'பிடித்தவை'},
   'detail.report': {'en': 'Report', 'ta': 'புகார்'},
   'detail.overview': {'en': 'Overview', 'ta': 'கண்ணோட்டம்'},
