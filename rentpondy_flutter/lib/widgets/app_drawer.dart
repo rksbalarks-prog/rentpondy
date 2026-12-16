@@ -6,6 +6,7 @@ import 'package:rent_pondy_user/hub/pondy_hub.dart';
 import '../constants/assets.dart';
 import '../l10n/l10n_ext.dart';
 import '../routes.dart';
+import '../screens/delete_account_screen.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 
@@ -116,6 +117,7 @@ class AppDrawer extends StatelessWidget {
                     '/our-support'),
                 const Divider(),
                 _logout(context),
+                _deleteAccount(context),
                 const SizedBox(height: 20),
               ],
             ),
@@ -139,6 +141,23 @@ class AppDrawer extends StatelessWidget {
       onTap: () {
         Navigator.pop(context); // close drawer
         pushRoute(context, route, label);
+      },
+    );
+  }
+
+  /// Google Play account deletion (16 Dec 2026): OTP, confirm, delete.
+  Widget _deleteAccount(BuildContext context) {
+    return ListTile(
+      dense: true,
+      leading: Icon(Icons.delete_forever_outlined,
+          color: Colors.red.shade700, size: 20),
+      title: Text(context.tr('drawer.deleteAccount'),
+          style: TextStyle(color: Colors.red.shade700)),
+      onTap: () {
+        final navigator = Navigator.of(context);
+        navigator.pop(); // close drawer
+        navigator.push(MaterialPageRoute(
+            builder: (_) => const DeleteAccountScreen()));
       },
     );
   }

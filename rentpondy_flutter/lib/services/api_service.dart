@@ -322,6 +322,58 @@ class ApiService {
     return null;
   }
 
+  // ── Delete account (screens/delete_account_screen.dart, 16 Dec 2026) ──
+  // The private OTP proves the number; its ticket (fresh, issued by this app)
+  // is the only thing POST /user/self-delete accepts. Never the old OTP.
+
+  /// POST /hub/otp/send for the account-deletion check.
+  Future<void> deleteAccountSendOtp(String phone10) async {
+    final res = await _client.post(
+      _uri('/hub/otp/send'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'phoneNumber': phone10,
+        'loginMode': 'app',
+        'version': 'delete-account',
+      }),
+    );
+    if (res.statusCode != 200) {
+      throw ApiException(_errorMessage(res.body, 'Could not send OTP'));
+    }
+  }
+
+  /// POST /hub/otp/verify -> the ticket that proves the number.
+  Future<String> deleteAccountVerifyOtp(String phone10, String otp) async {
+    final res = await _client.post(
+      _uri('/hub/otp/verify'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'phoneNumber': phone10, 'otp': otp}),
+    );
+    if (res.statusCode != 200) {
+      throw ApiException(_errorMessage(res.body, 'OTP verification failed'));
+    }
+    final body = jsonDecode(res.body);
+    final ticket = body is Map ? body['hubTicket'] : null;
+    if (ticket is! String || ticket.isEmpty) {
+      throw ApiException('Verification is not available right now.');
+    }
+    return ticket;
+  }
+
+  /// POST /user/self-delete. Throws [DeleteTicketExpired] when the ticket is
+  /// too old (verify again), [ApiException] for any other refusal.
+  Future<void> deleteAccount(String ticket, String reason) async {
+    final res = await _client.post(
+      _uri('/user/self-delete'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'hubTicket': ticket, 'reason': reason}),
+    );
+    if (res.statusCode == 401) throw DeleteTicketExpired();
+    if (res.statusCode != 200) {
+      throw ApiException(_errorMessage(res.body, 'Could not delete the account'));
+    }
+  }
+
   /// GET /user/direct-verified-users-rent -> { users: [{ phone, directVerified }] }
   /// Used to skip OTP for admin-whitelisted numbers ("Login Direct Verify").
   ///
@@ -1524,3 +1576,6 @@ class ApiException implements Exception {
   @override
   String toString() => message;
 }
+
+/// POST /user/self-delete refused the ticket (older than 15 minutes).
+class DeleteTicketExpired implements Exception {}

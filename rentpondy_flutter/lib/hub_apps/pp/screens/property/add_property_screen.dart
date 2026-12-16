@@ -152,8 +152,9 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
     if (parts.isNotEmpty) _form['rentalPropertyAddress'] = parts.join(', ');
   }
 
-  Future<void> _save({required bool advance}) async {
-    if (_ppcId == null) return;
+  /// Returns false when the save failed (the error toast is already shown).
+  Future<bool> _save({required bool advance}) async {
+    if (_ppcId == null) return false;
     _composeRentalAddress();
     setState(() => _busy = true);
     try {
@@ -163,7 +164,7 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
         photos: await _multipart(_photos),
         videos: await _multipart(_videos),
       );
-      if (!mounted) return;
+      if (!mounted) return true;
       if (advance) {
         // Photos/videos are uploaded once; don't resend them on later steps.
         _photos.clear();
@@ -174,8 +175,10 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
         }
         setState(() => _step = next.clamp(0, _stepTitles.length - 1));
       }
+      return true;
     } catch (e) {
       if (mounted) showToast(context, describeError(e), error: true);
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -207,8 +210,8 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
       no: 'Cancel',
     );
     if (!ok) return;
-    await _save(advance: false);
-    if (!mounted) return;
+    // A failed final save must not land on the "submitted" screen.
+    if (!await _save(advance: false) || !mounted) return;
     setState(() => _submitted = true);
   }
 
