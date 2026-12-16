@@ -494,7 +494,7 @@ app.post('/PPC/send-otp-rent', async (req, res) => {
       message: 'OTP sent successfully',
       result: {
         messageId: result.MessageId,
-        otp: process.env.NODE_ENV === 'development' ? otp : undefined
+        // otp echo removed 16 Dec 2026: live runs NODE_ENV=development, so the reply carried the code
       }
     });
   } catch (error) {

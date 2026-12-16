@@ -1,6 +1,7 @@
 // routes/rolePermissions.js
 const express = require('express');
 const router = express.Router();
+const { requireTop } = require('../utils/adminSecure'); // super admin only (16 Dec 2026)
 const RolePermission = require('../AdminRolls/AdminRollModel');
 const whatsapp = require("../services/whatsapp");
 
@@ -45,7 +46,7 @@ router.post("/send-message", async (req, res) => {
 
 
 // Update role permissions
-router.post('/update-role-permissions', async (req, res) => {
+router.post('/update-role-permissions', requireTop, async (req, res) => {
   const { role, viewedFiles } = req.body;
 
   if (!role || !Array.isArray(viewedFiles)) {

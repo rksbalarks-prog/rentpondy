@@ -354,6 +354,9 @@ const whatsapp = require('../services/whatsapp'); // SmartGrowth AI WhatsApp cam
 const AdminLogin = require('../Admin/AdminModel')
 const firebaseAdmin = require('../config/firebaseAdmin'); // verifies Firebase ID tokens
 const { signAdminToken, requireAdmin, isSuper, stripSecret } = require('../utils/adminAuth');
+// Login safety (16 Dec 2026): per-admin OTP bound to the password step, tries /
+// resend limits, wrong-password limit, super-admin-only account management.
+const sec = require('../utils/adminSecure');
 
 // Look up a login's role by name so a token's role is authoritative (never
 // taken from the browser). Returns '' if the admin is gone.
@@ -393,11 +396,19 @@ function verifyOtp(officeName, enteredOtp) {
 
 router.post('/admin-send-otp-login-rent', async (req, res) => {
   try {
-    const { officeName, adminName } = req.body;
-
-    if (!officeName) {
-      return res.status(400).json({ success: false, message: 'Office name is required' });
+    // 16 Dec 2026: the code is now per admin and only for a name whose password
+    // was just checked; the login page always sends officeName 'ADMIN'.
+    const adminName = sec.cleanName((req.body || {}).adminName);
+    const reqOffice = (req.body || {}).officeName;
+    if (reqOffice !== undefined && reqOffice !== 'ADMIN') {
+      return res.status(400).json({ success: false, message: 'Invalid office' });
     }
+    const officeName = 'ADMIN';
+    if (!adminName || !sec.passwordPassed(adminName)) {
+      return res.status(401).json({ success: false, message: 'Please enter your username and password again.' });
+    }
+    const gate = sec.sendGate(adminName);
+    if (!gate.ok) return res.status(gate.status).json({ success: false, message: gate.message });
 
     // OTP recipients are managed from the admin panel (active rows in the
     // OtpNumber collection); falls back to the legacy static officeMobileMap.
@@ -413,7 +424,7 @@ router.post('/admin-send-otp-login-rent', async (req, res) => {
     //   });
     // }
 
-    const otp = generateOTP();
+    const otp = sec.newOtp();
     const results = [];
 
     for (const number of validNumbers) {
@@ -422,24 +433,18 @@ router.post('/admin-send-otp-login-rent', async (req, res) => {
     }
 
     const failed = results.filter(r => !r.success);
-    if (failed.length > 0) {
-      return res.status(500).json({
-        success: false,
-        message: 'Failed to send OTP to some or all numbers',
-        details: failed,
-      });
+    if (failed.length === results.length) {
+      return res.status(500).json({ success: false, message: 'Failed to send OTP. Please try again.' });
     }
+    if (failed.length) console.error('[admin-otp] some OTP numbers failed:', failed.length, 'of', results.length);
 
-    // ✅ Save OTP
-    storeOtp(officeName, otp);
+    // ✅ Save OTP (per admin)
+    sec.storeOtp(adminName, otp);
 
     return res.json({
       success: true,
       message: `OTP sent to ${officeName} numbers`,
-      maskedNumbers: validNumbers.map(n =>
-        n.replace(/(\+\d{2})\d{6}(\d{2})/, '$1******$2')
-      ),
-      otpExpirySeconds: 1800,
+      otpExpirySeconds: sec.OTP_LIFE_SECONDS,
     });
   } catch (error) {
     console.error('Error sending OTP:', error.message);
@@ -450,23 +455,27 @@ router.post('/admin-send-otp-login-rent', async (req, res) => {
 
 
 
-router.post('/verify-otp-login-admin-rent', (req, res) => {
-  const { officeName, otp } = req.body;
+router.post('/verify-otp-login-admin-rent', async (req, res) => {
+  const { otp } = req.body || {};
+  const adminName = sec.cleanName((req.body || {}).adminName);
 
-  if (!officeName || !otp) {
-    return res.status(400).json({ success: false, message: 'Office name and OTP are required' });
+  if (!adminName || !otp || (typeof otp !== 'string' && typeof otp !== 'number')) {
+    return res.status(400).json({ success: false, message: 'Admin name and OTP are required' });
   }
 
-  const result = verifyOtp(officeName, otp);
+  // 16 Dec 2026: the code belongs to this admin (sent after their password
+  // was checked), 5 tries; the token's name/role/base come from the database.
+  const result = sec.checkOtp(adminName, otp);
+  if (!result.success) return res.status(401).json({ success: false, message: result.message });
 
-  if (result.success) {
-    return (async () => {
-      const name = String(req.body.adminName || '');
-      const token = signAdminToken({ name, role: await roleByName(name) });
-      return res.json({ success: true, message: result.message, token });
-    })();
-  } else {
-    return res.status(401).json({ success: false, message: result.message });
+  try {
+    const admin = await AdminLogin.findOne({ name: adminName });
+    if (!admin) return res.status(401).json({ success: false, message: 'Admin not found' });
+    sec.clearPassword(adminName);
+    const token = signAdminToken({ name: admin.name, role: admin.role, base: admin.base });
+    return res.json({ success: true, message: result.message, token });
+  } catch (e) {
+    return res.status(500).json({ success: false, message: 'Internal Server Error' });
   }
 });
 
@@ -478,10 +487,16 @@ router.post('/verify-otp-login-admin-rent', (req, res) => {
 // the registered office numbers (officeMobileMap). Mirrors the success shape of
 // /verify-otp-login-admin-rent.
 router.post('/admin-firebase-login-rent', async (req, res) => {
-  const { idToken, officeName = 'ADMIN', adminName } = req.body;
+  const { idToken } = req.body || {};
+  const officeName = 'ADMIN';
+  const adminName = sec.cleanName((req.body || {}).adminName);
 
-  if (!idToken) {
+  if (!idToken || typeof idToken !== 'string') {
     return res.status(400).json({ success: false, message: 'idToken is required' });
+  }
+  // 16 Dec 2026: only for a name whose password was just checked.
+  if (!adminName || !sec.passwordPassed(adminName)) {
+    return res.status(401).json({ success: false, message: 'Please enter your username and password again.' });
   }
 
   try {
@@ -511,11 +526,14 @@ router.post('/admin-firebase-login-rent', async (req, res) => {
       });
     }
 
+    const admin = await AdminLogin.findOne({ name: adminName });
+    if (!admin) return res.status(401).json({ success: false, message: 'Admin not found' });
+    sec.clearPassword(adminName);
     return res.json({
       success: true,
       message: 'OTP verified successfully',
-      adminName: adminName || null,
-      token: signAdminToken({ name: String(adminName || ''), role: await roleByName(String(adminName || '')) }),
+      adminName: admin.name,
+      token: signAdminToken({ name: admin.name, role: admin.role, base: admin.base }),
     });
   } catch (error) {
     console.error('Firebase login (admin) error:', error.message);
@@ -563,17 +581,26 @@ const bcrypt = require('bcrypt');
 
 
 router.post('/adminlogin-rent', async (req, res) => {
-    const { name, password, role, userType, base: selectedBase } = req.body;
+    const { password, role, userType, base: selectedBase } = req.body || {};
+    const name = sec.cleanName((req.body || {}).name);
 
     try {
+        if (!name || typeof password !== 'string' || !password) {
+            return res.status(400).json({ message: 'Invalid credentials' });
+        }
+        if (sec.passwordLimit(req, name)) {
+            return res.status(429).json({ message: 'Too many wrong passwords. Please try again after 15 minutes.' });
+        }
         const admin = await AdminLogin.findOne({ name });
         if (!admin) {
+            sec.passwordFailed(req, name);
             return res.status(400).json({ message: 'Invalid credentials' });
         }
 
         const isMatch = await bcrypt.compare(password, admin.password);
 
         if (!isMatch || admin.role !== role || admin.userType !== userType) {
+            sec.passwordFailed(req, name);
             return res.status(400).json({ message: 'Invalid credentials' });
         }
 
@@ -592,10 +619,12 @@ router.post('/adminlogin-rent', async (req, res) => {
         admin.lastLogin = new Date();
         await admin.save();
 
-        // Password is correct. Hand back a session token now. Marketing logs in
-        // without OTP so it needs the token here; other roles get a fresh one at
-        // OTP verify, but either token is valid, so returning it here is safe.
-        const token = signAdminToken({ name: admin.name, role: admin.role, base: admin.base });
+        // 16 Dec 2026: the password alone no longer gives a session token -
+        // only the 'marketing' role (which the login page lets in without an
+        // OTP) gets one here; everyone else gets it at the OTP step.
+        const isMarketing = String(admin.role || '').toLowerCase() === 'marketing';
+        const token = isMarketing ? signAdminToken({ name: admin.name, role: admin.role, base: admin.base }) : undefined;
+        if (!isMarketing) sec.markPassword(admin.name);
 
         return res.status(200).json({
             message: 'Login successful',
@@ -695,11 +724,11 @@ router.get('/get-all-admins', async (req, res) => {
 // });
 
 
-router.get('/get-admin-logs', async (req, res) => {
+router.get('/get-admin-logs', requireAdmin, async (req, res) => {
     const { page = 1, limit = 10 } = req.query; // Set default page and limit
 
     try {
-        const logs = await AdminLogin.find()
+        const logs = await AdminLogin.find({}, '-password -plainPassword -otp -otpExpiry') // never send passwords/OTP (16 Dec 2026)
             .skip((page - 1) * limit)  // Skip the appropriate number of records based on the page
             .limit(Number(limit))  // Limit the number of records returned
             .sort({ date: -1 }); // Sort logs by date in descending order (latest first)
@@ -732,7 +761,7 @@ router.get('/admin-names', async (req, res) => {
     }
 });
 
-router.post('/admin-create', requireAdmin, async (req, res) => {
+router.post('/admin-create', sec.requireTop, async (req, res) => {
     const newUser = new AdminLogin({
         name: req.body.name,
         address: req.body.address,
@@ -752,13 +781,13 @@ router.post('/admin-create', requireAdmin, async (req, res) => {
 
     try {
         const savedUser = await newUser.save();
-        res.status(201).json(savedUser);
+        res.status(201).json(stripSecret(savedUser, true));
     } catch (err) {
         res.status(400).json({ message: err.message });
     }
 });
 
-router.post('/admin-creates', requireAdmin, async (req, res) => {
+router.post('/admin-creates', sec.requireTop, async (req, res) => {
   try {
     const newUser = new AdminLogin({
       name: req.body.name,
@@ -802,7 +831,7 @@ router.post('/admin-creates', requireAdmin, async (req, res) => {
         });
     }
 
-    res.status(201).json(savedUser);
+    res.status(201).json(stripSecret(savedUser, true));
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
@@ -822,7 +851,7 @@ router.get('/admin-all', requireAdmin, async (req, res) => {
 
 
 // ✅ Update Admin
-router.post('/admin-updates/:id', requireAdmin, async (req, res) => {
+router.post('/admin-updates/:id', sec.requireTop, async (req, res) => {
   try {
     const user = await AdminLogin.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
@@ -844,7 +873,7 @@ router.post('/admin-updates/:id', requireAdmin, async (req, res) => {
     }
 
     const updated = await user.save();
-    res.status(200).json({ message: 'User updated', data: updated });
+    res.status(200).json({ message: 'User updated', data: stripSecret(updated, true) });
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err.message });
   }
@@ -947,7 +976,7 @@ router.get('/admin-lists', requireAdmin, async (req, res) => {
 
 
 // ✅ PATCH: Update Admin by ID
-router.post('/admin-update/:id', requireAdmin, async (req, res) => {
+router.post('/admin-update/:id', sec.requireTop, async (req, res) => {
   try {
     const user = await AdminLogin.findById(req.params.id);
     if (!user) {
@@ -966,16 +995,17 @@ router.post('/admin-update/:id', requireAdmin, async (req, res) => {
       }
     });
 
-    // ✅ Handle password update with hashing
-    if (req.body.password != null) {
-      const hashedPassword = await bcrypt.hash(req.body.password, 10);
-      user.password = hashedPassword;
+    // ✅ Password update: the model's pre('save') hashes it (hashing here too
+    // stored a hash of a hash, so the new password never worked - 16 Dec 2026).
+    if (req.body.password != null && req.body.password !== '') {
+      user.password = String(req.body.password);
+      user.plainPassword = String(req.body.password);
     }
 
     const updatedUser = await user.save();
     res.status(200).json({
       message: 'User updated successfully',
-      data: updatedUser
+      data: stripSecret(updatedUser, true)
     });
   } catch (err) {
     console.error('Update error:', err);
@@ -985,7 +1015,7 @@ router.post('/admin-update/:id', requireAdmin, async (req, res) => {
 
 
 
-router.delete('/admin-delete/:id', requireAdmin, async (req, res) => {
+router.delete('/admin-delete/:id', sec.requireTop, async (req, res) => {
     try {
         const userId = req.params.id;
         
