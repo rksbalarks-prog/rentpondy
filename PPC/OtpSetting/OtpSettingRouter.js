@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { requireTop } = require('../utils/adminSecure'); // super admin only (16 Dec 2026)
 const OtpSetting = require('./OtpSettingModel');
 
 const SETTING_KEY = 'otpSetting';
@@ -38,7 +39,7 @@ router.get('/otp-setting', async (req, res) => {
 // 🔸 PUT: change the provider for either/both targets.
 //    Body: { userProvider?: 'smsidea'|'firebase', adminProvider?: 'smsidea'|'firebase' }.
 //    Only the provided fields are updated; each is validated against the enum.
-router.put('/otp-setting', async (req, res) => {
+router.put('/otp-setting', requireTop, async (req, res) => {
   try {
     const { userProvider, adminProvider } = req.body;
     const update = {};

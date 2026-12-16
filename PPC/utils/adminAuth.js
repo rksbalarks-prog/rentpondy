@@ -41,8 +41,50 @@ const TTL_DAYS = rawTtl === undefined || rawTtl === '' ? 30 : Number(rawTtl);
 const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const sign = (data) => b64url(crypto.createHmac('sha256', SECRET).update(data).digest());
 
+// ---- Revoke (16 Dec 2026, owner: "fix the rp pp holes") ----
+// Every token now carries iat (issued-at). Tokens made before this change have
+// no iat and are refused once, so everyone signs in again a single time - that
+// throws away any token that the old open OTP routes may have handed out.
+// A token is also refused when its admin account was deleted, renamed or given
+// another role: a 30-second cache of (name -> roles) from the admin collection.
+// A token signed after the last cache load is let through until the next load,
+// so a freshly made account is never refused.
+let revokeCache = null;   // Map name -> Set(roles)
+let revokeCacheAt = 0;    // when the query behind revokeCache started
+let revokeLoading = false;
+function refreshRevokeCache() {
+  if (revokeLoading) return;
+  let M;
+  try { M = require('../Admin/AdminModel'); } catch (_) { return; }
+  revokeLoading = true;
+  const startedAt = Date.now();
+  Promise.resolve(M.find({}, { name: 1, role: 1 }).lean())
+    .then((rows) => {
+      const m = new Map();
+      for (const r of rows || []) {
+        const k = String(r.name);
+        if (!m.has(k)) m.set(k, new Set());
+        m.get(k).add(String(r.role || ''));
+      }
+      revokeCache = m;
+      revokeCacheAt = startedAt;
+    })
+    .catch(() => {})
+    .then(() => { revokeLoading = false; });
+}
+setTimeout(refreshRevokeCache, 3000).unref();
+setInterval(refreshRevokeCache, 30000).unref();
+
+function stillValid(payload) {
+  if (typeof payload.iat !== 'number') return false;
+  if (!revokeCache) return true; // not loaded yet (first seconds after a restart)
+  const roles = revokeCache.get(String(payload.name));
+  if (roles && roles.has(String(payload.role || ''))) return true;
+  return payload.iat >= revokeCacheAt;
+}
+
 function signAdminToken({ name, role, base }, ttlDays = TTL_DAYS) {
-  const payload = { name, role: role || '', base: base || 'ALL' };
+  const payload = { name, role: role || '', base: base || 'ALL', iat: Date.now() };
   if (Number.isFinite(ttlDays) && ttlDays > 0) payload.exp = Date.now() + ttlDays * 86400000;
   const body = b64url(JSON.stringify(payload));
   return `${body}.${sign(body)}`;
@@ -60,6 +102,7 @@ function verifyAdminTokenString(token) {
   try { payload = JSON.parse(Buffer.from(body, 'base64').toString('utf8')); } catch (_) { return null; }
   if (!payload) return null;
   if (typeof payload.exp === 'number' && Date.now() > payload.exp) return null;
+  if (!stillValid(payload)) return null;
   return payload;
 }
 
