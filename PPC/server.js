@@ -126,6 +126,7 @@ import assistant from './assistant/index.js';
 // (additive layer — see ./Seo/).
 import seo from './Seo/index.js';
 import pondyHub from './PondyHub/index.js'; // Pondy Pass shared login: /hub/* + hubTicket on login replies
+import accountDeletion from './user/AccountDeletionRouter.js'; // POST /user/self-delete - OTP-proven self-service account deletion for /delete-account/ (16 Dec 2026)
 import platformConfig from './PlatformConfig/PlatformConfigRouter.js'; // Chennai on/off + Stay Finder cap
 import stayFinder from './StayFinder/StayFinderRouter.js'; // Google Places stays -> Place To Stay (admin)
 import touristScrape from './TouristScrape/TouristScrapeRouter.js'; // Google Places tourist attractions (admin)
@@ -904,6 +905,7 @@ app.use("/PPC", autoExpire.router); // Auto-expire: /auto-expire/status, /previe
 app.use("/PPC", smartGrowth); // SmartGrowth WhatsApp: /sg/* (Chats, Send, Templates, Status, Report, Autobot ...)
 app.use("/PPC", youtube); // YouTube: /yt/* (connect, channel, videos, comments) + /auto/* (auto-publish)
 app.use("/PPC", pondyHub.router); // Pondy Pass shared login: /hub/sso, /hub/config, /hub/direct-ticket, /hub/admin/*
+app.use("/PPC", accountDeletion); // /user/self-delete (Google Play account deletion page, 16 Dec 2026)
 app.use("/PPC", platformConfig.router); // City Settings: /platform-config, /admin/platform-config (Chennai on/off, 9 Dec 2026)
 app.use("/PPC", stayFinder); // Stay Finder: /stay-finder/* (Google Places -> Place To Stay, admin, 9 Dec 2026)
 app.use("/PPC", touristScrape); // Tourist Scrape: /tourist-scrape/* (Google Places attractions, PM rules, admin, 9 Dec 2026)
