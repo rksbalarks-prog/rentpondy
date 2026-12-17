@@ -4,7 +4,9 @@
  * (GET /PPC/PPC/platform-config -> chennaiEnabled:false):
  *   - /chennai... pages go to /pondicherry...,
  *   - the stored city is set to Pondicherry,
- *   - the Pondicherry / Chennai switch bar is hidden.
+ *   - the Pondicherry / Chennai switch bar is hidden,
+ *   - on the login form Pondicherry is picked by itself and the
+ *     "Choose your city" label / error are hidden (no city step).
  * The last answer is remembered (localStorage rpChennaiOff) so this happens
  * before the first paint; the server is asked again on every load.
  * The server stops splitting lists by city by itself, so this is only the look.
@@ -21,6 +23,22 @@
       var b = buttons[i];
       if (/Chennai/.test(b.textContent || '') && b.parentElement && b.parentElement.style.display !== 'none') {
         b.parentElement.style.display = 'none';
+      }
+      // Login form city chips (17 Dec 2026): the login still wants a city, so
+      // pick Pondicherry for the user - the hidden row must not block LOGIN.
+      if (/Pondicherry/.test(b.textContent || '') && b.getAttribute('aria-pressed') !== 'true' &&
+          b.closest && b.closest('form')) {
+        b.click();
+      }
+    }
+    // ...and hide the "Choose your city *" label and the
+    // "Please select a city to continue" line that go with that row.
+    var notes = document.querySelectorAll('form p');
+    for (var j = 0; j < notes.length; j++) {
+      var t = notes[j].textContent || '';
+      if ((/^\s*Choose your city/.test(t) || /^\s*Please select a city to continue/.test(t)) &&
+          notes[j].style.display !== 'none') {
+        notes[j].style.display = 'none';
       }
     }
   }
