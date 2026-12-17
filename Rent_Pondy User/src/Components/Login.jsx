@@ -1768,7 +1768,9 @@ const Login = ({ onLogin }) => {
           countryCode: countryCode
         });
 
-        const generatedOtp = response.data.result?.otp;
+        // The server stopped echoing the code on 16 Dec 2026 (security); a 200 reply
+        // means the SMS went out, so open the OTP box anyway (owner, 17 Dec 2026).
+        const generatedOtp = response.data.result?.otp || 'sent';
 
         if (generatedOtp) {
           toast.success('OTP Sent Successfully!', {
@@ -2032,7 +2034,9 @@ const Login = ({ onLogin }) => {
           countryCode: countryCode
         });
 
-        newOtp = response.data.result?.otp;
+        // The server stopped echoing the code on 16 Dec 2026 (security); a 200 reply
+        // means the SMS went out, so open the OTP box anyway (owner, 17 Dec 2026).
+        newOtp = response.data.result?.otp || 'sent';
       } else {
         // ✅ FOR OTHER COUNTRIES: Generate OTP locally and store in backend
         newOtp = generateOtp();

@@ -256,7 +256,9 @@ const WebLogin = ({ onLogin }) => {
       countryCode: countryCode
     });
 
-    const generatedOtp = response.data.result?.otp;
+    // The server stopped echoing the code on 16 Dec 2026 (security); a 200 reply
+    // means the SMS went out, so open the OTP box anyway (owner, 17 Dec 2026).
+    const generatedOtp = response.data.result?.otp || 'sent';
 
     if (generatedOtp) {
       toast.success('OTP Sent Successfully!', {
@@ -376,7 +378,9 @@ navigate(baseToPath(getActiveBase()));
         countryCode: countryCode
       });
 
-      const newOtp = response.data.result?.otp;
+      // The server stopped echoing the code on 16 Dec 2026 (security); a 200 reply
+      // means the SMS went out, so open the OTP box anyway (owner, 17 Dec 2026).
+      const newOtp = response.data.result?.otp || 'sent';
 
       if (newOtp) {
         toast.success(`OTP resent!`, {
