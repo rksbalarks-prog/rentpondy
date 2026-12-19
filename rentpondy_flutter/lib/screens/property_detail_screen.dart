@@ -990,34 +990,96 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
 
   // ---- Actions ----
   Widget _actionsRow() {
-    final actions = <(IconData, String, VoidCallback)>[
-      (
-        _interested ? Icons.star : Icons.star_border,
-        context.tr(_interested ? 'detail.interestSent' : 'detail.sendInterest'),
-        _toggleInterest
-      ),
-      (Icons.flag_outlined, context.tr('detail.report'), _report),
-      (Icons.photo_library_outlined, context.tr('detail.requestPhotos'),
-          _requestPhotos),
-      (Icons.location_on_outlined, context.tr('detail.requestAddress'),
-          _requestAddress),
-    ];
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
+    return Column(
       children: [
-        for (final a in actions)
-          OutlinedButton.icon(
-            onPressed: _busy ? null : a.$3,
-            icon: Icon(a.$1, size: 18),
-            label: Text(a.$2),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              side: const BorderSide(color: AppColors.primary),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
+        // Row 1: Send Interest & Report
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _busy ? null : _toggleInterest,
+                icon: Icon(
+                  _interested ? Icons.star : Icons.star_border,
+                  size: 18,
+                ),
+                label: Text(
+                  context.tr(_interested ? 'detail.interestSent' : 'detail.sendInterest'),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _interested ? Colors.orange : Colors.green,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _busy ? null : _report,
+                icon: const Icon(Icons.flag_outlined, size: 18),
+                label: Text(
+                  context.tr('detail.report'),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        // Row 2: Request Photos & Request Address
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _busy || _photoRequested ? null : _requestPhotos,
+                icon: const Icon(Icons.photo_library_outlined, size: 18),
+                label: Text(
+                  context.tr(_photoRequested ? 'detail.photoReqSent' : 'detail.requestPhotos'),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _photoRequested ? Colors.grey : Colors.blue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _busy ? null : _requestAddress,
+                icon: const Icon(Icons.location_on_outlined, size: 18),
+                label: Text(
+                  context.tr('detail.requestAddress'),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.purple,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }
