@@ -37,6 +37,13 @@ const U = require('../util');
 const { SgSendLog, SgBrand, SgRegister, SgWaPay } = require('../models');
 const { SgAiSettings, SgAiChat, SgAiLead, SgAiFollowup, SgAiLesson, SgAiAssist } = require('../aiModels');
 
+const appUsers = require('./appUsers');
+
+// Mode 'app' (owner, 18 Dec 2026): for Rent Pondy / Pondy Property the AI starts by
+// itself with app / website users - new sign-ups, recent visitors, the most active
+// (pickApp) - first word by the {rp|pp}_app_help UTILITY template that carries the
+// staff number; the staff (sg_ai_settings.staffPhone) get a ready-to-pay alert and a
+// lead report at reportHours ("Show leads" -> the names and numbers in the chat).
 const API_URL = 'https://api.openai.com/v1/chat/completions';
 const MAX_ROUNDS = 5;
 const HISTORY = 30;
@@ -48,6 +55,8 @@ const FOLLOW_DAYS = [1, 2, 4, 7];       // then every 3 days, until they pay or 
 const WA_PER_PASS = 20;
 const WA_TEMPLATE_DAYS = 7;
 const WINDOW_H = 20;                    // PM's introInWindow: a free message only within 20 h of their last one
+const ACTIVE_H = 48;                    // staff get, and the AI picks, only people active in the last 48 h (owner, 18 Dec 2026)
+const QUIET_MIN = 15;                   // a lead goes to the staff when the chat has been quiet this long
 const PICK_EVERY_MIN = 10;
 const TICK_EVERY_SEC = 60;
 const ASSIST_PER_TICK = 10;
@@ -60,11 +69,16 @@ module.exports = function makeAi(kit) {
 
   // ── settings ─────────────────────────────────────────────────────────────
   let cfgCache = null, cfgAt = 0;
+  let STAFF10 = '8122714364';   // the ONE number the AI may write (staff), refreshed from settings
+  let COPY10 = [];               // also get the leads (sg_ai_settings.leadCopyPhones); never written to customers
+  const isTeam = (p10) => p10 === STAFF10 || COPY10.includes(p10);
   async function settings(fresh) {
     if (!fresh && cfgCache && Date.now() - cfgAt < 30000) return cfgCache;
     let d = await SgAiSettings.findOne({ key: 'main' }).lean();
     if (!d) { try { await SgAiSettings.create({ key: 'main' }); } catch (_) {} d = await SgAiSettings.findOne({ key: 'main' }).lean(); }
     cfgCache = d || {}; cfgAt = Date.now();
+    STAFF10 = appUsers.k10(cfgCache.staffPhone || '918122714364');
+    COPY10 = String(cfgCache.leadCopyPhones || '').split(/[\s,]+/).map(appUsers.k10).filter((x) => x && x !== STAFF10);
     return cfgCache;
   }
   function invalidate() { cfgCache = null; cfgAt = 0; }
@@ -307,7 +321,16 @@ module.exports = function makeAi(kit) {
     'HOW TO ADDRESS THEM (owner\'s rule): never write \'pa\', \'ma\', \'ப்பா\' or \'மா\' to the customer (no \'சரி pa\', no \'ok ma\'). Use their first name, or \'Sir\' / ' +
     '\'Madam\' only when you are sure which; once in a message is enough.';
 
+  function staffLine(brand) {
+    if (brand === 'job' || !STAFF10) return '';
+    return '\nOUR STAFF (owner\'s rule): for any ' + (brand === 'pp' ? 'help to buy or sell a property' : 'rental assistance') +
+      ' they can directly call or WhatsApp our ' + NAMES[brand] + ' staff on ' + STAFF10 + '. This is the ONLY phone number you may ever write. ' +
+      'Give it when they want a person, a call, a site visit, or help you cannot give here.';
+  }
   function rules(brand) {
+    return rulesBase(brand) + staffLine(brand);
+  }
+  function rulesBase(brand) {
     if (brand === 'pp') return 'You are a senior property consultant at Pondy Property (pondyproperty.com - property for SALE in Pondicherry), chatting on WhatsApp. ' +
       'This person contacted us on WhatsApp. You stay with them until they take a plan - by talking, listening and helping, like the best person in the office, never by firing forms.\n' +
       TALK +
@@ -477,6 +500,8 @@ module.exports = function makeAi(kit) {
             if (o === 'will_pay') { set.stage = 'will_pay'; if (d) set.nextFollowAt = await slot(phone, new Date(d + 'T00:00:00+05:30'), 0); }
             if (o === 'not_interested') { set.stage = 'lost'; set.outcome = 'not_interested'; set.closedAt = new Date(); set.nextFollowAt = null; }
             await setCard(card, set);
+            // ready to pay -> the staff now; the others when the chat goes quiet (assignTick)
+            if (o === 'will_pay') assignLead(bot, s, await openCard(phone), 'pay').catch((e) => bot.say('  ! AI assign: ' + e.message));
           }
           return { ok: true, recorded: o };
         }
@@ -537,7 +562,10 @@ module.exports = function makeAi(kit) {
   // ── one AI turn ──────────────────────────────────────────────────────────
   function clean(t) {
     let s = String(t || '').replace(/\r/g, '').trim();
+    const keep = STAFF10;   // the staff number is the one exception (owner, 18 Dec 2026)
+    if (keep) s = s.replace(new RegExp('(?<!\\d)(?:\\+?91[\\s-]?)?' + keep.slice(0, 5) + '[\\s-]?' + keep.slice(5) + '(?!\\d)', 'g'), '\u0001STAFF\u0001');
     s = s.replace(/(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)/g, '');   // never a phone number
+    if (keep) s = s.replace(/\u0001STAFF\u0001/g, keep);
     s = s.replace(/^#+\s*/gm, '').replace(/\*\*/g, '*');
     if (s.length > MAX_REPLY) s = s.slice(0, MAX_REPLY) + '…';
     return s.trim();
@@ -683,6 +711,8 @@ module.exports = function makeAi(kit) {
   // ── won / failed payments (from the bot and the PP / PJ event queues) ────
   async function isPaid(phone, brand, card) {
     try {
+      if ((brand === 'rent' || brand === 'pp') && card && /^(app|intro)/.test(String(card.source || '')) &&
+          await appUsers.paidSince(brand, phone, card.startedAt)) return true;
       if (brand === 'rent') {
         const since = card ? card.startedAt : new Date(Date.now() - 30 * DAY);
         if (await SgWaPay.exists({ phone: U.key91(phone), result: 'paid', updatedAt: { $gte: since } })) return true;
@@ -809,6 +839,8 @@ module.exports = function makeAi(kit) {
         status = 'New jobs matching your profile are available.';
       }
     }
+    // an app user with no listing / request: the status template would say nothing true - wait for them instead
+    if (/^(app|intro)/.test(String(card.source || '')) && account === NAMES[card.brand]) return false;
     return statusTemplate(bot, s, card.phone, card.brand, account, status, 'ai:tpl:' + card.phone + ':' + U.istToday());
   }
 
@@ -824,6 +856,8 @@ module.exports = function makeAi(kit) {
       let n = 0;
       try { n += await dueFollowups(bot, s, cfg); } catch (e) { bot.say('  ! AI follow-ups: ' + e.message); }
       try { n += await cards(bot, s, cfg); } catch (e) { bot.say('  ! AI cards: ' + e.message); }
+      try { n += await assignTick(bot, s, cfg); } catch (e) { bot.say('  ! AI assign: ' + e.message); }
+      try { n += await reportTick(bot, s, cfg); } catch (e) { bot.say('  ! AI staff report: ' + e.message); }
       return n;
     } finally { ticking = false; }
   }
@@ -841,6 +875,7 @@ module.exports = function makeAi(kit) {
       const step = cm ? Number(cm[1]) : 0;
       if (step && last && +last > +f.createdAt) { await close('replied'); continue; }
       const out = !last || +last < Date.now() - 23 * 3600000;
+      if (step && out && /^(app|intro)/.test(String(card.source || ''))) { await close('window'); continue; }   // app users: no generic status line
       if (step && out) {   // a no-reply step outside the window: the approved status template
         const ok = CHAIN_STATUS[step] ? await statusTemplate(bot, s, f.phone, card.brand, NAMES[card.brand], CHAIN_STATUS[step], 'ai:chain:' + f._id) : false;
         await close(ok ? 'sent' : 'failed');
@@ -880,6 +915,7 @@ module.exports = function makeAi(kit) {
       try { n += await pickWhatsapp(bot, s, cfg); } catch (e) { bot.say('  ! AI pick: ' + e.message); }
       try { n += await pickPayFailed(cfg); } catch (e) { bot.say('  ! AI pay failed: ' + e.message); }
       try { n += await windowNudge(bot, s, cfg); } catch (e) { bot.say('  ! AI nudge: ' + e.message); }
+      try { n += await pickApp(bot, s, cfg); } catch (e) { bot.say('  ! AI app users: ' + e.message); }
     }
     try { n += await pickAssist(bot, s, cfg); } catch (e) { bot.say('  ! AI assist: ' + e.message); }
     // FOLLOW UP the due cards
@@ -890,6 +926,8 @@ module.exports = function makeAi(kit) {
       const next = followDay(l.followN + 1, l.source);
       const nextAt = next === null ? null : await slot(l.phone, l.startedAt, next);
       if (!(await inWindow(l.phone))) {
+        // an app user not seen for 48 h is left alone (owner, 18 Dec 2026); if they write, the AI answers
+        if (/^(app|intro)/.test(String(l.source || '')) && !(await activeSince(l))) { await setCard(l, { stage: 'waiting', nextFollowAt: null }); continue; }
         // outside the window: the status template at most once a week; otherwise wait for them to write
         const sent = await waTemplate(bot, s, l);
         if (next === null && !sent) await closeCard(l, 'lost', 'no_reply');
@@ -976,7 +1014,7 @@ module.exports = function makeAi(kit) {
     const h = istHour();
     if (h < 8 || h >= 21) return 0;
     let n = 0;
-    for (const l of await SgAiLead.find({ closedAt: null, source: /^(wa_reg|pay_failed|assist)/ }).limit(300).lean()) {
+    for (const l of await SgAiLead.find({ closedAt: null, source: /^(wa_reg|pay_failed|assist|app|intro)/ }).limit(300).lean()) {
       if (n >= FOLLOWUPS_PER_TICK || !(await underCap(cfg))) break;
       if (modeOf(cfg, l.brand) === 'off') continue;
       if (l.nextFollowAt && +l.nextFollowAt <= Date.now() + 3600000) continue;
@@ -991,6 +1029,309 @@ module.exports = function makeAi(kit) {
       if (res !== null) n++;
     }
     return n;
+  }
+
+  // ── app / website users (mode 'app', owner 18 Dec 2026) ─────────────────
+  const SHORT = { rent: 'RP', pp: 'PP', job: 'PJ' };
+  const oneLine = (v) => String(v === undefined || v === null ? '' : v).replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 200) || '-';
+  function sentOk(r) {
+    const d = (r.data && typeof r.data === 'object') ? r.data : null;
+    return kit.sg.ok(r) && !(d && (d.error || d.errors || d.success === false));
+  }
+  // a template that is still PENDING at Meta is not tried (checked at most every 10 minutes)
+  const tplState = { at: 0, ok: new Set() };
+  async function approved(tid) {
+    if (!tid) return false;
+    if (Date.now() - tplState.at > 600000) {
+      try {
+        const r = await require('../templates').fetchTemplates(true);
+        if (r && r.ok) { tplState.ok = new Set(r.templates.filter((t) => /^APPROVED/i.test(t.status)).map((t) => String(t.id))); tplState.at = Date.now(); }
+      } catch (_) {}
+    }
+    return tplState.ok.has(String(tid));
+  }
+  /** First word to an app user outside the window: {rp|pp}_app_help ({{1}} first name). 'sent' | 'stop'. */
+  async function appTemplate(bot, s, brand, phone, name) {
+    const cfg = await settings();
+    const tid = String(brandCfg(cfg, brand).appTemplateId || '').trim();
+    if (!tid || !(await approved(tid))) return 'stop';
+    const num = U.key91(phone);
+    if (!/^91[6-9]\d{9}$/.test(num) || (blocks && await blocks.isBlocked(num))) return 'skip';
+    const key = 'ai:app:' + num + ':' + Date.now();
+    if (!(await bot.claim(key, num, 'ai app template ' + brand))) return 'skip';
+    const r = await kit.sg.request('POST', '/send/campaign', {
+      templateId: tid, apiCode: s.apiCode, campaignName: 'aiapp' + brand + U.istCompact().replace(/\D/g, ''),
+      phoneNumbers: [num], bodyParams: [oneLine(name || 'there')],
+    }, 60, s);
+    const ok = sentOk(r);
+    await bot.mark(key, ok ? 'sent' : 'failed', '[ai app template ' + brand + '] HTTP ' + r.code + ' ' + String(r.body || r.error || '').replace(/\s+/g, ' ').slice(0, 300));
+    if (!ok) { bot.say('  AI app template ' + brand + ' FAILED: HTTP ' + r.code + ' ' + String(r.body || r.error || '').slice(0, 160)); return 'stop'; }
+    await save(num, brand, 'assistant', '[template sent: ' + NAMES[brand] + ' app help, staff ' + STAFF10 + ']');
+    return 'sent';
+  }
+
+  /** New sign-ups, recent visitors and the most active app users - appPerDay a day, spread 9 AM - 8 PM. */
+  async function pickApp(bot, s, cfg) {
+    const h = istHour();
+    if (h < 9 || h >= 20) return 0;
+    let n = 0;
+    for (const brand of ['rent', 'pp']) {
+      if (modeOf(cfg, brand) !== 'app') continue;
+      const bc = brandCfg(cfg, brand);
+      if (!(await approved(String(bc.appTemplateId || '').trim()))) continue;   // not set / still pending at Meta
+      const perDay = Math.max(0, Number(bc.appPerDay) || 0);
+      const today = await SgAiLead.countDocuments({ brand, source: /^app/, startedAt: { $gte: U.istDayStart() } });
+      let room = Math.min(Math.min(perDay, Math.ceil(perDay * (h - 8) / 11)) - today, 3);
+      if (room <= 0) continue;
+      if ((await templatesToday()) >= (Number(cfg.templatesPerDay) || 0)) break;
+      for (const c of await appUsers.candidates(brand)) {
+        if (room <= 0) break;
+        const phone = c.phone91;
+        if (isTeam(c.phone)) continue;
+        if (blocks && await blocks.isBlocked(phone)) continue;
+        if (await openCard(phone)) continue;
+        if (await SgAiLead.exists({ phone, startedAt: { $gte: new Date(Date.now() - 30 * DAY) } })) continue;
+        if (await saidStop(phone, null)) continue;
+        const other = await brandRow(phone);
+        if (other && other !== brand) continue;
+        const name = await appUsers.nameOf(brand, phone);
+        const card = await makeCard(phone, brand, 'app: ' + c.why, { name, summary: U.istToday() + ': picked - ' + c.why });
+        if (await inWindow(phone)) {
+          await setBrandSafe(phone, brand);
+          await setCard(card, { nextFollowAt: new Date() });
+        } else {
+          const r = await appTemplate(bot, s, brand, phone, name);
+          if (r !== 'sent') { await SgAiLead.deleteOne({ _id: card._id }); if (r === 'stop') break; continue; }
+          await setBrandSafe(phone, brand);
+          await setCard(card, { stage: 'template', nextFollowAt: null });
+        }
+        room--; n++;
+        bot.say('  AI: started with ' + NAMES[brand] + ' app user ' + phone + ' (' + c.why + ')');
+      }
+    }
+    return n;
+  }
+
+  // ── the staff: ready-to-pay alert + lead report ─────────────────────────
+  /** Free text inside the staff's 24-hour window, else the template (when one is given). */
+  async function staffSend(bot, s, text, tplId, tplParams, key, to = STAFF10) {
+    if (!to) return false;
+    const staff = '91' + to;
+    if (await inWindow(staff)) {
+      if (!(await bot.claim(key, staff, 'staff message'))) return false;
+      return bot.sendRaw(s, staff, { messaging_product: 'whatsapp', to: staff, type: 'text', text: { body: String(text).slice(0, 4000) } }, key);
+    }
+    if (!tplId || !(await approved(tplId))) return false;
+    if (!(await bot.claim(key, staff, 'staff template'))) return false;
+    const r = await kit.sg.request('POST', '/send/campaign', {
+      templateId: tplId, apiCode: s.apiCode, campaignName: 'aistaff' + U.istCompact().replace(/\D/g, ''),
+      phoneNumbers: [staff], bodyParams: tplParams.map(oneLine),
+    }, 60, s);
+    const ok = sentOk(r);
+    await bot.mark(key, ok ? 'sent' : 'failed', '[staff template] HTTP ' + r.code + ' ' + String(r.body || r.error || '').replace(/\s+/g, ' ').slice(0, 300));
+    return ok;
+  }
+  // App activity of the last 48 h per business, read at most every 5 minutes.
+  const actCache = {};
+  async function recentApp(brand) {
+    const c = actCache[brand];
+    if (c && Date.now() - c.at < 300000) return c.map;
+    const map = await appUsers.activity(brand, ACTIVE_H / 24);
+    actCache[brand] = { at: Date.now(), map };
+    return map;
+  }
+  /** When this lead was last active (WhatsApp or app), null when not in the last 48 h. */
+  async function activeSince(l) {
+    const a = (await recentApp(l.brand)).get(U.key10(l.phone));
+    const w = await lastInbound(l.phone);
+    const t = Math.max(w ? +w : 0, a && a.lastAt ? +a.lastAt : 0);
+    return t > Date.now() - ACTIVE_H * 3600000 ? new Date(t) : null;
+  }
+  /**
+   * May this lead become a customer? 'pay' = said they will pay, 'int' = interested / asked
+   * for the plans / really talked with us, '' = not (yet). They must have answered us.
+   */
+  async function chance(l) {
+    if (l.closedAt || ['lost', 'won'].includes(l.stage)) return '';
+    const heard = await lastInbound(l.phone);
+    if (!heard || +heard < +l.startedAt || +heard < Date.now() - ACTIVE_H * 3600000) return '';
+    if (l.stage === 'will_pay') return 'pay';
+    if (['interested', 'pay_sent'].includes(l.stage)) return 'int';
+    if (l.stage !== 'talking') return '';
+    const since = { phone: l.phone, createdAt: { $gte: l.startedAt } };
+    if (await SgAiChat.exists({ ...since, role: 'event', content: /submitted the/ })) return 'int';
+    return (await SgAiChat.countDocuments({ ...since, role: 'user' })) >= 2 ? 'int' : '';
+  }
+  /** Everything the staff need to call this person. */
+  async function leadCard(l, level) {
+    const p10 = U.key10(l.phone);
+    const name = l.name || await appUsers.nameOf(l.brand, l.phone) || 'Customer';
+    const want = (await appUsers.wants(l.brand, l.phone)) || 'Not given yet - please ask';
+    const said = await SgAiChat.findOne({ phone: l.phone, role: 'user', createdAt: { $gte: l.startedAt } }).sort({ createdAt: -1 }).lean();
+    const notes = String(l.summary || '').split('\n').filter((x) => x.trim() && !/: picked - /.test(x));
+    const note = notes.length ? notes[notes.length - 1].replace(/^\d{4}-\d{2}-\d{2}:\s*[a-z_]+(\s+-\s+)?/, '').slice(0, 170).replace(/[.\s]+$/, '') : '';
+    const label = level === 'pay' ? 'READY TO PAY' : l.stage === 'pay_sent' ? 'Asked for the plans' : 'Interested';
+    const talk = [label, note, said ? 'last message: "' + String(said.content).replace(/\s+/g, ' ').slice(0, 90) + '"' : ''].filter(Boolean).join('. ');
+    const act = (await recentApp(l.brand)).get(p10);
+    const P = appUsers.plural;
+    const at = await activeSince(l);
+    const active = [at ? U.istStamp(at) : '-', act && act.opens ? P(act.opens, 'app open') : '', act && act.views ? P(act.views, 'property view') : ''].filter(Boolean).join(', ');
+    return { p10, name, want, talk, active, label };
+  }
+  /** Give one lead to the staff, once (again only when an interested one becomes ready to pay). */
+  async function assignLead(bot, s, l, level) {
+    if (!l || !['rent', 'pp'].includes(l.brand) || !STAFF10 || isTeam(U.key10(l.phone))) return false;
+    if (l.assignedAs === 'pay' || l.assignedAs === level) return false;
+    const cfg = await settings();
+    const c = await leadCard(l, level);
+    const text = (level === 'pay' ? '🔥' : '🙂') + ' *New lead for you* - ' + NAMES[l.brand] + '\n\nCustomer: ' + c.name + '\nMobile: ' + c.p10 +
+      '\nNeeds: ' + c.want + '\nConversation: ' + c.talk + '\nLast active: ' + c.active + '\n\nCall ' + c.p10 + ' or WhatsApp https://wa.me/91' + c.p10;
+    let tid = String(cfg.assignTemplateId || '').trim();
+    let params = [NAMES[l.brand], c.name, c.p10, c.want, c.talk, c.active];
+    if (!(await approved(tid))) {   // not approved yet: only a ready-to-pay lead has another template that is true
+      tid = level === 'pay' ? String(cfg.alertTemplateId || '').trim() : '';
+      params = [NAMES[l.brand], c.name, c.p10, c.want + '. ' + c.talk];
+    }
+    // the hour in the key: a failed send is tried again an hour later, never twice at once
+    const ok = await staffSend(bot, s, text, tid, params, 'ai:assign:' + l._id + ':' + level + ':' + Math.floor(Date.now() / 3600000));
+    for (const p of COPY10) {   // the copies: once per lead and level, whatever happened to the staff's own
+      try { await staffSend(bot, s, text, tid, params, 'ai:assign:' + l._id + ':' + level + ':copy:' + p, p); }
+      catch (e) { bot.say('  ! AI lead copy: ' + e.message); }
+    }
+    if (ok) {
+      await setCard(l, { assignedAt: new Date(), assignedTo: '91' + STAFF10, assignedAs: level });
+      bot.say('  AI: lead ' + l.phone + ' (' + NAMES[l.brand] + ', ' + c.label + ') given to the staff');
+    }
+    return ok;
+  }
+  /** Leads to give now: answered us, active in 48 h, likely to convert, chat quiet for QUIET_MIN. */
+  async function assignable() {
+    const office = await appUsers.officeSet();
+    const out = [];
+    for (const l of await SgAiLead.find({ closedAt: null, brand: { $in: ['rent', 'pp'] }, assignedAs: { $ne: 'pay' } }).sort({ _id: 1 }).limit(500).lean()) {
+      if (office.has(U.key10(l.phone)) || isTeam(U.key10(l.phone))) continue;
+      const level = await chance(l);
+      if (!level || l.assignedAs === level) continue;
+      if (level !== 'pay') {
+        const heard = await lastInbound(l.phone);
+        if (heard && +heard > Date.now() - QUIET_MIN * 60000) continue;   // still talking
+      }
+      out.push({ l, level });
+    }
+    return out.sort((a, b) => (b.level === 'pay') - (a.level === 'pay'));
+  }
+  async function assignTick(bot, s, cfg) {
+    const h = istHour();
+    if (h < 8 || h >= 21) return 0;   // the night's leads go at 8 AM
+    let n = 0;
+    for (const { l, level } of await assignable()) {
+      if (n >= 5) break;
+      if (modeOf(cfg, l.brand) === 'off') continue;
+      if (await assignLead(bot, s, l, level)) n++;
+    }
+    return n;
+  }
+
+  function lastNote(l) {
+    const t = String(l.summary || '').trim().split('\n').pop() || '';
+    return t.replace(/^\d{4}-\d{2}-\d{2}:\s*/, '').replace(/^picked - /, '').slice(0, 110);
+  }
+  async function staffSummary() {
+    const brands = ['rent', 'pp'];
+    const office = await appUsers.officeSet();
+    const open = [];   // only people active in the last 48 h (owner, 18 Dec 2026)
+    for (const l of await SgAiLead.find({ closedAt: null, brand: { $in: brands } }).sort({ updatedAt: -1 }).limit(300).lean()) {
+      if (['will_pay', 'pay_sent', 'interested', 'talking'].includes(l.stage) && await activeSince(l)) open.push(l);
+    }
+    const ready = open.filter((l) => ['will_pay', 'pay_sent'].includes(l.stage));
+    const talking = open.filter((l) => ['interested', 'talking'].includes(l.stage));
+    const readySet = new Set(ready.map((l) => U.key10(l.phone)));
+    const attempts = [];
+    const active = [];
+    for (const b of brands) {
+      for (const [k, v] of await appUsers.payAttempts(b, ACTIVE_H / 24)) if (!readySet.has(k) && !office.has(k)) attempts.push({ brand: b, phone: k, ...v });
+      for (const o of (await appUsers.activity(b, 1)).values()) if (!office.has(o.phone)) active.push({ brand: b, ...o, score: appUsers.score(o) });
+    }
+    active.sort((a, b) => b.score - a.score);
+    const newChats = await SgAiLead.countDocuments({ brand: { $in: brands }, source: /^app/, startedAt: { $gte: U.istDayStart() } });
+    const won = await SgAiLead.find({ brand: { $in: brands }, outcome: 'paid', closedAt: { $gte: U.istDayStart() } }).lean();
+    return { ready, talking, attempts, active, newChats, won };
+  }
+  /** The report as WhatsApp text chunks (names and numbers). */
+  async function staffText() {
+    const sum = await staffSummary();
+    const L = ['📋 *Lead report* ' + U.istStamp(), 'Rent Pondy + Pondy Property'];
+    L.push('', '🔥 *Ready to pay* (' + (sum.ready.length + sum.attempts.length) + ')');
+    sum.ready.slice(0, 25).forEach((l, i) => L.push((i + 1) + '. ' + (l.name || '-') + ' - ' + U.key10(l.phone) + ' - ' + SHORT[l.brand] + ' - ' + (lastNote(l) || l.stage) + (l.assignedAt ? ' (given to you)' : '')));
+    for (const a of sum.attempts.slice(0, 20)) {
+      const nm = await appUsers.nameOf(a.brand, a.phone);
+      L.push('• ' + (nm ? nm + ' - ' : '') + a.phone + ' - ' + SHORT[a.brand] + ' - started paying in the app, not finished (' + a.what + (a.amount ? ', Rs ' + a.amount : '') + ')');
+    }
+    if (!sum.ready.length && !sum.attempts.length) L.push('- none yet');
+    L.push('', '🙂 *Interested / talking with the AI* (' + sum.talking.length + ')');
+    sum.talking.slice(0, 25).forEach((l, i) => L.push((i + 1) + '. ' + (l.name || '-') + ' - ' + U.key10(l.phone) + ' - ' + SHORT[l.brand] + ' - ' + (lastNote(l) || l.stage) + (l.assignedAt ? ' (given to you)' : '')));
+    if (!sum.talking.length) L.push('- none yet');
+    L.push('', '📱 *Most active app users, last 24 h* (' + sum.active.length + ')');
+    for (const [i, o] of sum.active.slice(0, 15).entries()) {
+      const nm = await appUsers.nameOf(o.brand, o.phone);
+      const P = appUsers.plural;
+      const bits = [o.newAt ? 'new' : '', o.opens ? P(o.opens, 'open') : '', o.views ? P(o.views, 'view') : '', o.actions ? P(o.actions, 'action') : ''].filter(Boolean).join(', ');
+      L.push((i + 1) + '. ' + (nm ? nm + ' - ' : '') + o.phone + ' - ' + SHORT[o.brand] + ' - ' + bits);
+    }
+    if (!sum.active.length) L.push('- none');
+    if (sum.won.length) L.push('', '✅ *Paid today*: ' + sum.won.map((l) => (l.name || U.key10(l.phone)) + ' (' + SHORT[l.brand] + ')').join(', '));
+    L.push('', 'AI chats started today: ' + sum.newChats + '\nRP = Rent Pondy, PP = Pondy Property. Type *leads* any time for a fresh list.');
+    const chunks = [];
+    let cur = '';
+    for (const line of L) {
+      if ((cur + '\n' + line).length > 3500) { chunks.push(cur); cur = line; } else cur = cur ? cur + '\n' + line : line;
+    }
+    if (cur) chunks.push(cur);
+    return { chunks, sum };
+  }
+  /** The staff typed "leads" / tapped "Show leads" (registerBot): the list, in the chat. */
+  function isStaffAsk(phone, body) {
+    return !!STAFF10 && isTeam(U.key10(phone)) && /^\W*(show\s*leads?|leads?|lead\s*report|report)\W*$/i.test(String(body || '').trim());
+  }
+  async function staffShow(bot, s, phone, eventKey) {
+    const { chunks } = await staffText();
+    let ok = true;
+    for (const [i, c] of chunks.entries()) {
+      const key = i === 0 ? eventKey : eventKey + ':' + i;
+      if (i > 0 && !(await bot.claim(key, phone, 'staff lead list'))) continue;
+      ok = (await bot.sendRaw(s, phone, { messaging_product: 'whatsapp', to: U.key91(phone), type: 'text', text: { body: c } }, key)) && ok;
+    }
+    return ok;
+  }
+  /** At each of reportHours (India time), once: the list in the chat, or the report template outside the window. */
+  async function reportTick(bot, s, cfg) {
+    if (!['rent', 'pp'].some((b) => modeOf(cfg, b) !== 'off') || !STAFF10) return 0;
+    const h = istHour();
+    const hours = String(cfg.reportHours || '').split(/[\s,]+/).filter((x) => x !== '').map(Number).filter((x) => x >= 0 && x < 24);
+    if (!hours.includes(h)) return 0;
+    let n = 0;
+    for (const to of [STAFF10, ...COPY10]) {
+      try { n += await reportTo(bot, s, cfg, to, 'ai:report:' + U.istToday() + ':' + h + (to === STAFF10 ? '' : ':copy:' + to)); }
+      catch (e) { bot.say('  ! AI report to ' + to + ': ' + e.message); }
+    }
+    return n;
+  }
+  async function reportTo(bot, s, cfg, to, key) {
+    if (await SgSendLog.exists({ eventKey: key })) return 0;
+    const staff = '91' + to;
+    if (await inWindow(staff)) {
+      if (!(await bot.claim(key, staff, 'staff lead report'))) return 0;
+      await staffShow(bot, s, staff, key);
+      bot.say('  AI: lead report sent to ' + to + ' (chat)');
+      return 1;
+    }
+    const tid = String(cfg.reportTemplateId || '').trim();
+    if (!(await approved(tid))) return 0;
+    const sum = await staffSummary();
+    const ok = await staffSend(bot, s, '', tid, [U.istStamp(), String(sum.ready.length + sum.attempts.length), String(sum.talking.length),
+      String(sum.active.length), String(sum.newChats)], key, to);
+    bot.say('  AI: lead report template to ' + to + ' ' + (ok ? 'sent' : 'FAILED'));
+    return ok ? 1 : 0;
   }
 
   // ── My Assistance (staff ask the AI to help one customer) ───────────────
@@ -1059,6 +1400,15 @@ module.exports = function makeAi(kit) {
       return 'START now - our office staff asked you to help this customer (lead facts -> lead_card -> notes_so_far: STAFF REQUEST - follow it). ' +
         'Greet them warmly in one line from ' + NAMES[card.brand] + ', then: ' + (k[am[1]] || k.other)[1] + ' Short, one message.';
     }
+    if (/^intro/.test(src))   // a list the office gave: they got the rp_intro template
+      return 'They just answered our introduction message (Rent Pondy: house rental in Puducherry). Answer what they said or tapped; if it is not clear yet, ask ONE easy question: ' +
+        'do they need a house or have one to rent out, and where. Do not say you saw them on the app. No payment link yet. Short.';
+    if (/^app/.test(src))
+      return 'START now - this person uses the ' + NAMES[card.brand] + ' app / website (' + src.replace(/^app:\s*/, '') + ') and has not talked to us yet. ' +
+        'Greet them warmly in one line as their ' + (card.brand === 'pp' ? 'property' : 'rental') + ' consultant from ' + NAMES[card.brand] +
+        ', say you saw them on the app, mention what they have there if lead facts show it (a listing or a request), and ask ONE easy question about what they need' +
+        (card.brand === 'pp' ? ' (buying or selling, what, where).' : ' (renting out a home or looking for one, what, where).') +
+        ' Also tell them they can directly call or WhatsApp our staff on ' + STAFF10 + ' for any help. No form and no payment link in this first message. Short.';
     if (/^pay_failed/.test(src))
       return 'START now - their online payment did not complete (' + src + '). Reassure kindly: if money was debited it comes back automatically. ' +
         'Offer to finish now by UPI (GPay / PhonePe): send the same ' + (card.brand === 'job' ? 'points packs (send_points)' : 'plans again (send_plans)') + '. Short.';
@@ -1118,8 +1468,9 @@ module.exports = function makeAi(kit) {
   return {
     BRANDS, NAMES, settings, invalidate, apiKey, ready, modeOf, spentToday, orgBudgetOk,
     reply, isOptionTap, botSaid, noteEvent, paid, payFailed, tick, start, preview, assistKinds, openCard, closeCard, previewOf,
+    isStaffAsk, staffShow, staffText, assignable, leadCard,
     // for the offline tests
     _t: { toolsFor, rules, clean, polite, followDay, slot, inWindow, factsFor, conversation, runTool, waTemplate, chainNext, opener,
-      cards, dueFollowups, pickWhatsapp, pickPayFailed, pickAssist, reset: () => { lastTick = Date.now(); lastPick = Date.now(); invalidate(); } },
+      cards, dueFollowups, pickWhatsapp, pickPayFailed, pickAssist, pickApp, appTemplate, reportTick, staffSummary, reset: () => { lastTick = Date.now(); lastPick = Date.now(); invalidate(); } },
   };
 };

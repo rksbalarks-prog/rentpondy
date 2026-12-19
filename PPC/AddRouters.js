@@ -45,7 +45,7 @@ router.post(
 
         const allowedFields = [
           'rentId', 'phoneNumber', 'rentType', 'rentalAmount', 'rentalPropertyAddress', 'state', 'city', 'district', 'area',
-          'streetName', 'doorNumber', 'nagar', 'ownerName', 'email', 'alternatePhone', 'countryCode',
+          'streetName', 'doorNumber', 'nagar', 'ownerName', 'email', 'alternatePhone', 'landline', 'countryCode',
           'alternateCountryCode', 'propertyMode', 'propertyType', 'bankLoan', 'negotiation', 'ownership',
           'bedrooms', 'kitchen', 'kitchenType', 'balconies', 'floorNo', 'areaUnit', 'propertyApproved',
           'propertyAge', 'postedBy', 'facing', 'furnished', 'lift',

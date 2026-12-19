@@ -350,7 +350,7 @@ const officeMobileMap = require('../utils/officeMobileMap');
 const { getOfficeOtpNumbers } = require('../utils/otpNumbers'); // DB-backed OTP recipients (admin panel), file fallback
 const { sendOtpSms } = require('../utils/smsSender'); // ✅ Correct import
 const { generateOTP, isWithinAllowedTime } = require('../utils/helpers');
-const whatsapp = require('../services/whatsapp'); // SmartGrowth AI WhatsApp campaign API
+const notify = require('../SmartGrowth/notify');
 const AdminLogin = require('../Admin/AdminModel')
 const firebaseAdmin = require('../config/firebaseAdmin'); // verifies Firebase ID tokens
 const { signAdminToken, requireAdmin, isSuper, stripSecret } = require('../utils/adminAuth');
@@ -751,7 +751,7 @@ router.get('/get-admin-logs', requireAdmin, async (req, res) => {
 
 
 // Names-only list for staff dropdowns (incl. the public /rent-staff-report
-// page). No passwords, no mobiles, no Aadhaar — nothing sensitive leaks.
+// page). No passwords, mobiles or Aadhaar — nothing sensitive leaks.
 router.get('/admin-names', async (req, res) => {
     try {
         const users = await AdminLogin.find({}, 'name role base').lean();
@@ -813,22 +813,12 @@ router.post('/admin-creates', sec.requireTop, async (req, res) => {
     const adminNumbers = await getOfficeOtpNumbers('ADMIN');
     const createdByAdmin = req.body.createdByAdmin || 'System'; // Admin name who created this user
     
-    const whatsappMessage = `🎉 New Admin Created\n\n📋 Details:\nName: ${savedUser.name}\nRole: ${savedUser.role}\nOffice: ${savedUser.office}\nMobile: ${savedUser.mobile}\n\n✅ Created by: ${createdByAdmin}\n\n⏰ Created on: ${new Date().toLocaleString()}`;
-
-    // One campaign call covers every ADMIN number. Template-only provider, so
-    // `whatsappMessage` is logged for the audit trail but not transmitted —
-    // recipients get the approved template (SMARTGROWTH_NOTIFY_TEMPLATE_ID).
-    if (adminNumbers.length > 0) {
-      console.log(`ℹ️ [AdminRouter] new-admin notify (body not delivered): ${whatsappMessage.replace(/\s+/g, ' ').slice(0, 160)}`);
-      whatsapp
-        .sendCampaign({
-          phoneNumbers: adminNumbers,
-          campaignName: 'newadmin',
-          templateId: whatsapp.TEMPLATES.notify(),
-        })
-        .catch((msgErr) => {
-          console.error('Failed to send WhatsApp to admin numbers:', msgErr.message);
-        });
+    const day = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' });
+    // SmartGrowth template, one per ADMIN number (no await - never slows the response)
+    for (const number of adminNumbers) {
+      notify.send('rp_admin_created', number, [savedUser.name, savedUser.role, savedUser.office, savedUser.mobile, createdByAdmin, day], { campaign: 'RP admin created' })
+        .then((r) => { if (!r.ok) console.error(`New-admin WhatsApp to ${number} not sent:`, r.error); })
+        .catch((e) => console.error(`New-admin WhatsApp to ${number} failed:`, e.message));
     }
 
     res.status(201).json(stripSecret(savedUser, true));
@@ -838,8 +828,7 @@ router.post('/admin-creates', sec.requireTop, async (req, res) => {
 });
 
 
-// Get all users. Locked, and the plain-text password is only ever returned to
-// a SuperAdmin (the Users page column); everyone else gets it stripped.
+// Get all users
 router.get('/admin-all', requireAdmin, async (req, res) => {
     try {
         const users = await AdminLogin.find();
@@ -879,7 +868,7 @@ router.post('/admin-updates/:id', sec.requireTop, async (req, res) => {
   }
 });
 
-// ✅ Get One Admin. Locked; plain password only to a SuperAdmin.
+// ✅ Get One Admin
 router.get('/admin/:id', requireAdmin, async (req, res) => {
   try {
     const user = await AdminLogin.findById(req.params.id);

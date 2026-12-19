@@ -11,7 +11,7 @@
 //   GET    /sg/ai/overview?brand=        settings + today's figures
 //   GET    /sg/ai/leads?brand=&status=open|won|lost|all&q=&page=
 //   GET    /sg/ai/chat?brand=&phone=     the conversation + the lead cards
-//   PUT    /sg/ai/settings?brand=        { mode, pilot, statusTemplateId } (+ global fields: Rent Pondy admin only)
+//   PUT    /sg/ai/settings?brand=        { mode, pilot, statusTemplateId, appTemplateId, appPerDay } (+ global fields incl. staffPhone, reportTemplateId, alertTemplateId, reportHours: Rent Pondy admin only)
 //   POST   /sg/ai/start?brand=           { phone }  start an AI chat by hand
 //   POST   /sg/ai/close?brand=           { id }     the AI stops for this lead (staff take over)
 //   GET    /sg/ai/lessons?brand=         AI Training
@@ -72,6 +72,8 @@ router.get('/sg/ai/overview', auth, async (req, res) => {
       success: true, brand, name: ai.NAMES[brand],
       ready: !!ai.apiKey(), canEditGlobal: !!req.aiGlobal,
       settings: { mode: b.mode || 'off', pilot: b.pilot || '', statusTemplateId: b.statusTemplateId || '',
+        appTemplateId: b.appTemplateId || '', appPerDay: b.appPerDay === undefined ? 15 : b.appPerDay,
+        staffPhone: cfg.staffPhone || '', reportTemplateId: cfg.reportTemplateId || '', alertTemplateId: cfg.alertTemplateId || '', assignTemplateId: cfg.assignTemplateId || '', reportHours: cfg.reportHours || '',
         model: cfg.model, dailyUsd: cfg.dailyUsd, followups: cfg.followups, leadsPerDay: cfg.leadsPerDay, templatesPerDay: cfg.templatesPerDay },
       today: { costUsd: Number(((costRows[0] && costRows[0].c) || 0).toFixed(4)), allBusinessesUsd: Number((await ai.spentToday()).toFixed(4)), messages: msgsToday, won: wonToday },
       week: { won: wonWeek, peopleTalkedTo: people.length },
@@ -138,17 +140,24 @@ router.put('/sg/ai/settings', auth, async (req, res) => {
     await ai.settings(true);   // makes the document on first use
     const set = { updatedBy: who(req) };
     if (b.mode !== undefined) {
-      if (!['off', 'pilot', 'leads'].includes(String(b.mode))) return res.status(400).json({ success: false, message: 'mode must be off, pilot or leads' });
+      if (!['off', 'pilot', 'leads', 'app'].includes(String(b.mode))) return res.status(400).json({ success: false, message: 'mode must be off, pilot, leads or app' });
       set[brand + '.mode'] = String(b.mode);
     }
     if (b.pilot !== undefined) set[brand + '.pilot'] = String(b.pilot).split(/[\s,]+/).map((x) => U.key91(x)).filter((x) => /^91[6-9]\d{9}$/.test(x)).join(', ');
     if (b.statusTemplateId !== undefined) set[brand + '.statusTemplateId'] = String(b.statusTemplateId).replace(/\D+/g, '');
+    if (b.appTemplateId !== undefined) set[brand + '.appTemplateId'] = String(b.appTemplateId).replace(/\D+/g, '');
+    if (b.appPerDay !== undefined) set[brand + '.appPerDay'] = U.clampInt(b.appPerDay, 0, 200, 15);
     if (req.aiGlobal) {
       if (b.model !== undefined && /^[a-z0-9.\-]{3,40}$/i.test(String(b.model))) set.model = String(b.model);
       if (b.dailyUsd !== undefined) set.dailyUsd = Math.max(0, Math.min(50, Number(b.dailyUsd) || 0));
       if (b.followups !== undefined) set.followups = !!b.followups;
       if (b.leadsPerDay !== undefined) set.leadsPerDay = U.clampInt(b.leadsPerDay, 0, 500, 20);
       if (b.templatesPerDay !== undefined) set.templatesPerDay = U.clampInt(b.templatesPerDay, 0, 1000, 60);
+      if (b.staffPhone !== undefined && /^91[6-9]\d{9}$/.test(U.key91(b.staffPhone))) set.staffPhone = U.key91(b.staffPhone);
+      if (b.reportTemplateId !== undefined) set.reportTemplateId = String(b.reportTemplateId).replace(/\D+/g, '');
+      if (b.assignTemplateId !== undefined) set.assignTemplateId = String(b.assignTemplateId).replace(/\D+/g, '');
+      if (b.alertTemplateId !== undefined) set.alertTemplateId = String(b.alertTemplateId).replace(/\D+/g, '');
+      if (b.reportHours !== undefined) set.reportHours = String(b.reportHours).split(/[\s,]+/).map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x < 24).join(',');
     }
     await SgAiSettings.updateOne({ key: 'main' }, { $set: set });
     ai.invalidate();   // switched off: open cards just wait (every send path checks the mode first)

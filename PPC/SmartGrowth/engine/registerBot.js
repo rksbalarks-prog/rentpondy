@@ -546,6 +546,11 @@ class RegisterBot {
       if (!(await this.claim(eventKey, phone, intent + ' tap'))) continue;
       this.say('tap "' + body + '" from ' + phone + ' -> ' + intent);
       try {
+        // Rent Pondy / Pondy Property staff (owner, 18 Dec 2026): "Show leads" / "leads" -> the AI's lead list.
+        if (ai.isStaffAsk(phone, body)) {
+          await ai.staffShow(this, s, phone, eventKey);
+          continue;
+        }
         // Which business answers: an explicit Rent / Pondy Property choice sets it;
         // anything generic goes to the business the number last chose.
         let brand;

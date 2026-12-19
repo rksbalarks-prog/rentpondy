@@ -34,7 +34,7 @@ const scheduler = require('./scheduler');
 const router = express.Router();
 
 //   AI & Automation > WhatsApp AI Agent (Rent Pondy + Pondy Property + Pondy Job) . routes/ai.js + engine/aiAgent.js
-for (const r of ['send', 'chats', 'chatbots', 'templateBuilder', 'status', 'report', 'limits', 'media', 'actions', 'autobot', 'newuser', 'reminder', 'botReport', 'waPay', 'waPhotos', 'userRole', 'ai'])
+for (const r of ['send', 'chats', 'chatbots', 'templateBuilder', 'status', 'report', 'limits', 'media', 'actions', 'autobot', 'newuser', 'reminder', 'botReport', 'waPay', 'waPhotos', 'userRole', 'ai', 'ppTemplates'])
   router.use(require('./routes/' + r));
 
 router.scheduler = scheduler;

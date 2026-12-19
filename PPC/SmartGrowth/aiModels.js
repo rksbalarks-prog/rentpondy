@@ -16,6 +16,10 @@ const BrandCfg = {
   mode:  { type: String, default: 'off' },      // off | pilot | leads
   pilot: { type: String, default: '' },         // comma / space separated numbers
   statusTemplateId: { type: String, default: '' }, // approved UTILITY template: {{1}} account, {{2}} status, {{3}} date
+  // mode 'app' (owner, 18 Dec 2026): the AI starts with app / website users - new sign-ups,
+  // recent visitors, the most active (engine/appUsers.js) - and talks to nobody else.
+  appTemplateId: { type: String, default: '' },  // {rp|pp}_app_help: {{1}} first name, staff number in the text
+  appPerDay:     { type: Number, default: 15 },  // app users the AI starts with per day
 };
 const SettingsSchema = new Schema({
   key:        { type: String, unique: true, default: 'main' },
@@ -27,6 +31,14 @@ const SettingsSchema = new Schema({
   followups:  { type: Boolean, default: true },
   leadsPerDay:     { type: Number, default: 20 },  // per business
   templatesPerDay: { type: Number, default: 60 },  // all three together
+  // Rent Pondy / Pondy Property staff (owner, 18 Dec 2026): the number customers are told to call
+  // or WhatsApp, and who gets the lead report + ready-to-pay alerts.
+  staffPhone:       { type: String, default: '918122714364' },
+  reportTemplateId: { type: String, default: '' },     // staff_lead_report
+  leadCopyPhones:   { type: String, default: '' },     // also get every assigned lead (comma separated); the AI never gives these to customers
+  assignTemplateId: { type: String, default: '' },     // staff_lead_assigned (6 values)
+  alertTemplateId:  { type: String, default: '' },     // staff_hot_lead
+  reportHours:      { type: String, default: '10,18' }, // India time
   rent: BrandCfg,
   pp:   BrandCfg,
   job:  BrandCfg,
@@ -66,6 +78,10 @@ const LeadSchema = new Schema({
   closedAt:  { type: Date, default: null },
   outcome:   { type: String, default: '' },     // paid | not_interested | stopped | gone | brand_switch | assist | no_template
   lastOptions: { type: [String], default: [] }, // the tap answers of the AI's last ask_with_options
+  // given to the staff (owner, 18 Dec 2026): 'int' = likely to convert, 'pay' = said they will pay
+  assignedAt: { type: Date, default: null },
+  assignedTo: { type: String, default: '' },
+  assignedAs: { type: String, default: '' },
 }, { timestamps: true });
 LeadSchema.index({ phone: 1, closedAt: 1 });
 LeadSchema.index({ closedAt: 1, nextFollowAt: 1 });
