@@ -894,29 +894,93 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
         Text(context.tr('detail.contactInfo'),
             style:
                 const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         GestureDetector(
           onTap: _busy ? null : _onContactPressed,
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
             decoration: BoxDecoration(
-              color: _showContact ? AppColors.primary : Colors.transparent,
-              border: Border.all(color: AppColors.primary),
-              borderRadius: BorderRadius.circular(4),
+              gradient: _showContact
+                  ? const LinearGradient(
+                      colors: [Color(0xFF4CAF50), Color(0xFF45a049)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    )
+                  : LinearGradient(
+                      colors: [
+                        AppColors.primary.withOpacity(0.1),
+                        AppColors.primary.withOpacity(0.05),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+              border: Border.all(
+                color: _showContact ? Colors.green.shade700 : AppColors.primary,
+                width: 2,
+              ),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: (_showContact ? Colors.green : AppColors.primary)
+                      .withOpacity(0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.contact_phone,
-                    size: 20,
-                    color: _showContact ? Colors.white : AppColors.primary),
-                const SizedBox(width: 8),
-                Text(context.tr('detail.viewOwnerContactDetails'),
-                    style: TextStyle(
-                        color:
-                            _showContact ? Colors.white : AppColors.primary,
-                        fontWeight: FontWeight.w600)),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: _showContact
+                        ? Colors.white.withOpacity(0.2)
+                        : AppColors.primary.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    _showContact ? Icons.check_circle : Icons.lock_open,
+                    size: 24,
+                    color: _showContact ? Colors.white : AppColors.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _showContact
+                            ? '✓ Contact Details Unlocked'
+                            : context.tr('detail.viewOwnerContactDetails'),
+                        style: TextStyle(
+                          color: _showContact ? Colors.white : AppColors.primary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                      if (!_showContact) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Tap to reveal owner contact',
+                          style: TextStyle(
+                            color: AppColors.primary.withOpacity(0.7),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Icon(
+                  _showContact ? Icons.visibility : Icons.visibility_off,
+                  size: 20,
+                  color: _showContact
+                      ? Colors.white.withOpacity(0.8)
+                      : AppColors.primary.withOpacity(0.6),
+                ),
               ],
             ),
           ),
