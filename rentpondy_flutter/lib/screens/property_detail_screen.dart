@@ -899,33 +899,26 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
           onTap: _busy ? null : _onContactPressed,
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+            padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20),
             decoration: BoxDecoration(
               gradient: _showContact
                   ? const LinearGradient(
-                      colors: [Color(0xFF4CAF50), Color(0xFF45a049)],
+                      colors: [Color(0xFF00C853), Color(0xFF00E676)],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     )
-                  : LinearGradient(
-                      colors: [
-                        AppColors.primary.withOpacity(0.1),
-                        AppColors.primary.withOpacity(0.05),
-                      ],
+                  : const LinearGradient(
+                      colors: [Color(0xFFFF6B35), Color(0xFFF7931E)],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-              border: Border.all(
-                color: _showContact ? Colors.green.shade700 : AppColors.primary,
-                width: 2,
-              ),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(16),
               boxShadow: [
                 BoxShadow(
-                  color: (_showContact ? Colors.green : AppColors.primary)
-                      .withOpacity(0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 4),
+                  color: (_showContact ? const Color(0xFF00C853) : const Color(0xFFFF6B35))
+                      .withOpacity(0.4),
+                  blurRadius: 12,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
@@ -933,20 +926,18 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: _showContact
-                        ? Colors.white.withOpacity(0.2)
-                        : AppColors.primary.withOpacity(0.1),
+                    color: Colors.white.withOpacity(0.25),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    _showContact ? Icons.check_circle : Icons.lock_open,
-                    size: 24,
-                    color: _showContact ? Colors.white : AppColors.primary,
+                    _showContact ? Icons.check_circle_rounded : Icons.lock_open_rounded,
+                    size: 26,
+                    color: Colors.white,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -955,19 +946,21 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
                         _showContact
                             ? '✓ Contact Details Unlocked'
                             : context.tr('detail.viewOwnerContactDetails'),
-                        style: TextStyle(
-                          color: _showContact ? Colors.white : AppColors.primary,
+                        style: const TextStyle(
+                          color: Colors.white,
                           fontWeight: FontWeight.bold,
-                          fontSize: 15,
+                          fontSize: 16,
+                          letterSpacing: 0.3,
                         ),
                       ),
                       if (!_showContact) ...[
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 3),
                         Text(
                           'Tap to reveal owner contact',
                           style: TextStyle(
-                            color: AppColors.primary.withOpacity(0.7),
-                            fontSize: 11,
+                            color: Colors.white.withOpacity(0.9),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
@@ -975,18 +968,16 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
                   ),
                 ),
                 Icon(
-                  _showContact ? Icons.visibility : Icons.visibility_off,
-                  size: 20,
-                  color: _showContact
-                      ? Colors.white.withOpacity(0.8)
-                      : AppColors.primary.withOpacity(0.6),
+                  _showContact ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                  size: 22,
+                  color: Colors.white.withOpacity(0.9),
                 ),
               ],
             ),
           ),
         ),
         if (_showContact) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           _revealedContact(),
         ],
       ],
@@ -1049,21 +1040,126 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
 
   Widget _phoneRow(String number, String label) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          const Icon(Icons.phone, size: 16, color: AppColors.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text('$label: $number',
-                style: const TextStyle(fontSize: 15, color: Colors.black)),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              label == 'Primary' 
+                ? const Color(0xFF667eea).withOpacity(0.15)
+                : const Color(0xFF06beb6).withOpacity(0.15),
+              label == 'Primary'
+                ? const Color(0xFF764ba2).withOpacity(0.1)
+                : const Color(0xFF48b1bf).withOpacity(0.1),
+            ],
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
           ),
-          TextButton.icon(
-            onPressed: () => _dial(number),
-            icon: const Icon(Icons.call, size: 16),
-            label: Text(context.tr('detail.call')),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: label == 'Primary'
+                ? const Color(0xFF667eea).withOpacity(0.3)
+                : const Color(0xFF06beb6).withOpacity(0.3),
+            width: 1.5,
           ),
-        ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: label == 'Primary'
+                        ? [const Color(0xFF667eea), const Color(0xFF764ba2)]
+                        : [const Color(0xFF06beb6), const Color(0xFF48b1bf)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.phone_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: label == 'Primary'
+                            ? const Color(0xFF667eea)
+                            : const Color(0xFF06beb6),
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      number,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF2d3436),
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              InkWell(
+                onTap: () => _dial(number),
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: label == 'Primary'
+                          ? [const Color(0xFF667eea), const Color(0xFF764ba2)]
+                          : [const Color(0xFF06beb6), const Color(0xFF48b1bf)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (label == 'Primary'
+                                ? const Color(0xFF667eea)
+                                : const Color(0xFF06beb6))
+                            .withOpacity(0.4),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.call_rounded, size: 18, color: Colors.white),
+                      SizedBox(width: 6),
+                      Text(
+                        'Call',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
