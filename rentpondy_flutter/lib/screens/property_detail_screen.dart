@@ -522,46 +522,49 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
     final count = hasPhotos ? photos.length : 1;
     final dpr = MediaQuery.of(context).devicePixelRatio;
     final decodeW = (MediaQuery.of(context).size.width * dpr).round();
-    return Container(
-      height: 200,
-      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 8,
-              offset: const Offset(0, 4)),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          PageView.builder(
-            controller: _pageController,
-            itemCount: count,
-            onPageChanged: (i) => setState(() => _page = i),
-            itemBuilder: (_, i) {
-              if (!hasPhotos) {
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.asset(Assets.defaultProperty, fit: BoxFit.contain),
-                    _photoRequestButton(),
-                  ],
+    return GestureDetector(
+      onTap: hasPhotos ? () => _openFullscreenGallery() : null,
+      child: Container(
+        height: 200,
+        margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withValues(alpha: 0.1),
+                blurRadius: 8,
+                offset: const Offset(0, 4)),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            PageView.builder(
+              controller: _pageController,
+              itemCount: count,
+              onPageChanged: (i) => setState(() => _page = i),
+              physics: hasPhotos ? const PageScrollPhysics() : const NeverScrollableScrollPhysics(),
+              itemBuilder: (_, i) {
+                if (!hasPhotos) {
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(Assets.defaultProperty, fit: BoxFit.contain),
+                      _photoRequestButton(),
+                    ],
+                  );
+                }
+                return CachedNetworkImage(
+                  imageUrl: ApiConfig.photoUrl(photos[i]),
+                  fit: BoxFit.cover,
+                  memCacheWidth: decodeW,
+                  placeholder: (_, _) => Container(color: const Color(0xFFEDEDED)),
+                  errorWidget: (_, _, _) =>
+                      Image.asset(Assets.defaultProperty, fit: BoxFit.cover),
                 );
-              }
-              return CachedNetworkImage(
-                imageUrl: ApiConfig.photoUrl(photos[i]),
-                fit: BoxFit.cover,
-                memCacheWidth: decodeW,
-                placeholder: (_, _) => Container(color: const Color(0xFFEDEDED)),
-                errorWidget: (_, _, _) =>
-                    Image.asset(Assets.defaultProperty, fit: BoxFit.cover),
-              );
-            },
-          ),
+              },
+            ),
           // Prev / next chips (bottom-right).
           Positioned(
             bottom: 0,
@@ -599,6 +602,19 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
               ),
             ),
         ],
+      ),
+    ),
+    );
+  }
+
+  // ---- Fullscreen image gallery viewer ----
+  void _openFullscreenGallery() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => _FullscreenGallery(
+          photos: _p.photos,
+          initialPage: _page,
+        ),
       ),
     );
   }
@@ -1227,4 +1243,173 @@ class _DField {
   final String? value;
   final bool heading;
   final bool description;
+}
+
+/// Fullscreen image gallery viewer with swipe navigation
+class _FullscreenGallery extends StatefulWidget {
+  const _FullscreenGallery({
+    required this.photos,
+    required this.initialPage,
+  });
+
+  final List<String> photos;
+  final int initialPage;
+
+  @override
+  State<_FullscreenGallery> createState() => _FullscreenGalleryState();
+}
+
+class _FullscreenGalleryState extends State<_FullscreenGallery> {
+  late PageController _controller;
+  late int _currentPage;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentPage = widget.initialPage;
+    _controller = PageController(initialPage: widget.initialPage);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          // Image viewer with pinch to zoom
+          PageView.builder(
+            controller: _controller,
+            itemCount: widget.photos.length,
+            onPageChanged: (index) {
+              setState(() => _currentPage = index);
+            },
+            itemBuilder: (context, index) {
+              return InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.0,
+                child: Center(
+                  child: CachedNetworkImage(
+                    imageUrl: ApiConfig.photoUrl(widget.photos[index]),
+                    fit: BoxFit.contain,
+                    placeholder: (_, __) => const Center(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    ),
+                    errorWidget: (_, __, ___) => const Center(
+                      child: Icon(Icons.error, color: Colors.white, size: 48),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          // Top bar with close button and counter
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.7),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    Text(
+                      '${_currentPage + 1} / ${widget.photos.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(width: 48), // Balance for close button
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Navigation arrows (optional - swipe also works)
+          if (widget.photos.length > 1) ...[
+            // Previous arrow
+            if (_currentPage > 0)
+              Positioned(
+                left: 16,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: GestureDetector(
+                    onTap: () {
+                      _controller.previousPage(
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.chevron_left,
+                        color: Colors.white,
+                        size: 32,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            // Next arrow
+            if (_currentPage < widget.photos.length - 1)
+              Positioned(
+                right: 16,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: GestureDetector(
+                    onTap: () {
+                      _controller.nextPage(
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.chevron_right,
+                        color: Colors.white,
+                        size: 32,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
 }
