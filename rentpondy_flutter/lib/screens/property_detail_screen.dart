@@ -705,9 +705,35 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
   Widget _modeType() {
     final mode = _p.propertyMode ?? '';
     final type = _p.propertyType ?? '';
-    return Text('$mode |  $type',
-        style: const TextStyle(
-            color: Colors.black, fontWeight: FontWeight.bold, fontSize: 16));
+    final area = _p.area ?? '';
+    
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$mode |  $type',
+            style: const TextStyle(
+                color: Colors.black, fontWeight: FontWeight.bold, fontSize: 16)),
+        if (area.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.location_on, size: 16, color: Colors.grey),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  area,
+                  style: const TextStyle(
+                    color: Colors.grey,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
   }
 
   /// Security deposit for display: the figure when one was quoted, otherwise
